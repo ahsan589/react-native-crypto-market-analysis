@@ -18,6 +18,6 @@ A mobile application built using React Native that provides real-time cryptocurr
 - **JavaScript / TypeScript**
 - **Axios** (API calls)
 - **React Navigation** (for routing)
-- **CoinGecko API** (crypto data)
+- **CoinGecko,CoinMarketCap API** (crypto data)
 - **TensorFlow / Flask** (for AI backend if applicable)
 
