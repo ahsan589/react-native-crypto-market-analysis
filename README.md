@@ -14,11 +14,13 @@ A React Native app for tracking cryptocurrency markets, exploring coin details, 
 
 ## Screenshots
 
-The screenshots are promotional captures of the app’s main screens. Prices and market figures shown are sample values from the capture date.
+Promotional captures of the app’s main screens. Prices and market figures shown are sample values from the capture date.
 
-![Crypto market overview](screenshots/screenshot_01.png)
+<p align="center">
+  <img src="screenshots/screenshot_01.png" width="280" alt="Crypto market overview" />
+</p>
 
-See the [screenshot gallery and descriptions](screenshots/README.md) for all 15 screens.
+Browse the [compact screenshot gallery with descriptions](screenshots/README.md).
 
 ## Android APK
 
