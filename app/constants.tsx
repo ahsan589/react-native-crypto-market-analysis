@@ -12,10 +12,18 @@ export const COLORS = {
     lightPrimary: "#E0FFF1", // Light neon green for backgrounds
   };
   
-  export const ICONS = {
+  export const ICONS: Record<string, string> = {
     Home: "home",
     Crypto: "logo-bitcoin",
-    Market: "stats-chart",
+    Market: "trending-up",
     Watchlist: "star",
     News: "newspaper",
+  };
+
+  export const TAB_ICONS: Record<string, { active: string; inactive: string }> = {
+    Home: { active: "home", inactive: "home-outline" },
+    Crypto: { active: "logo-bitcoin", inactive: "logo-bitcoin" },
+    Market: { active: "trending-up", inactive: "trending-up-outline" },
+    Watchlist: { active: "star", inactive: "star-outline" },
+    News: { active: "newspaper", inactive: "newspaper-outline" },
   };

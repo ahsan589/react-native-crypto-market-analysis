@@ -1,16 +1,20 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  Animated,
   FlatList,
   RefreshControl,
-  View,
-  Text,
+  ScrollView,
   StyleSheet,
-  Animated,
+  Text,
   TouchableOpacity,
+  View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import LottieView from "lottie-react-native";
 import CoinItem from "../component/CoinItem";
 import { getMarketData } from "../services/requests";
-import LottieView from "lottie-react-native";
+import ScreenHeader from "@/components/ScreenHeader";
+import { COLORS, PAGE_PADDING } from "@/constants/ui";
 
 type Coin = {
   id: string;
@@ -24,19 +28,31 @@ type Coin = {
   genesis_date?: string;
 };
 
+const TABS = [
+  { key: "all", label: "All" },
+  { key: "gainers", label: "Gainers" },
+  { key: "losers", label: "Losers" },
+  { key: "new", label: "New" },
+  { key: "volume", label: "Volume" },
+  { key: "marketcap", label: "Market cap" },
+];
+
 const CryptoScreen = () => {
+  const insets = useSafeAreaInsets();
+  const containerStyle = [
+    { flex: 1, backgroundColor: COLORS.background, paddingTop: insets.top, paddingBottom: insets.bottom },
+    styles.screen,
+  ];
   const [coins, setCoins] = useState<Coin[]>([]);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [selectedTab, setSelectedTab] = useState("all");
   const fadeAnim = useRef(new Animated.Value(0)).current;
-  const animationRef = useRef<LottieView>(null);
 
   const isNewCoin = (coin: Coin) => {
     if (!coin.genesis_date) return false;
-    const now = Date.now();
     const genesisTimestamp = new Date(coin.genesis_date).getTime();
-    return now - genesisTimestamp <= 7 * 24 * 60 * 60 * 1000;
+    return Date.now() - genesisTimestamp <= 7 * 24 * 60 * 60 * 1000;
   };
 
   const filterCoins = () => {
@@ -67,11 +83,12 @@ const CryptoScreen = () => {
     setLoading(true);
     try {
       const response = await getMarketData(pageNumber);
-      const newCoins = response || [];
-      const uniqueCoins = newCoins.filter(
-        (newCoin: Coin) => !coins.some((coin) => coin.id === newCoin.id)
-      );
-      setCoins((prev) => [...prev, ...uniqueCoins]);
+      const newCoins: Coin[] = response || [];
+      // Drop coins we already have (checked against the latest list, not a stale copy)
+      setCoins((prev) => {
+        const known = new Set(prev.map((coin) => coin.id));
+        return [...prev, ...newCoins.filter((coin) => !known.has(coin.id))];
+      });
       setPage(pageNumber);
     } catch (error) {
       console.error("Error fetching coins:", error);
@@ -81,18 +98,6 @@ const CryptoScreen = () => {
   };
 
   const refetchCoins = async () => {
- if (loading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <LottieView
-          source={require('../assets/lottie/progress.json')}
-          autoPlay
-          loop
-          style={styles.loadingAnimation}
-        />
-      </View>
-    );
-  }
     setLoading(true);
     try {
       const response = await getMarketData(1);
@@ -109,45 +114,43 @@ const CryptoScreen = () => {
     fetchCoins(page);
     Animated.timing(fadeAnim, {
       toValue: 1,
-      duration: 1000,
+      duration: 600,
       useNativeDriver: true,
     }).start();
   }, []);
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#f5f5f5" }}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.headerRow}>
-          <LottieView
-            source={require("../assets/lottie/main.json")}
-            autoPlay
-            loop
-            style={styles.lottieAnimation}
-          />
-          <View style={styles.headerTextContainer}>
-            <Text style={styles.headerTitle}>Cryptoassets</Text>
-            <Text style={styles.headerSubtitle}>Powered by Crypto Market Analysis</Text>
-          </View>
-        </View>
+    <View style={styles.screen}>
+      <ScreenHeader
+        title="Cryptoassets"
+        subtitle="Powered by Crypto Market Analysis"
+        animation={require("../assets/lottie/main.json")}
+      />
+
+      <View style={styles.tabsWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabs}
+        >
+          {TABS.map((tab) => {
+            const selected = selectedTab === tab.key;
+            return (
+              <TouchableOpacity
+                key={tab.key}
+                style={[styles.tab, selected && styles.tabActive]}
+                onPress={() => setSelectedTab(tab.key)}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                activeOpacity={0.85}
+              >
+                <Text style={[styles.tabText, selected && styles.tabTextActive]}>{tab.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
 
-      {/* Tabs */}
-      <View style={styles.tabContainer}>
-        {["all", "gainers", "losers", "new", "volume", "marketcap"].map((tab) => (
-          <TouchableOpacity
-            key={tab}
-            style={[styles.tab]}
-            onPress={() => setSelectedTab(tab)}
-          >
-            <Text style={[styles.tabText, selectedTab === tab && styles.activeTabText]}>
-              {tab.charAt(0).toUpperCase() + tab.slice(1)}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      {/* Content */}
       <Animated.View style={{ opacity: fadeAnim, flex: 1 }}>
         <FlatList
           data={filterCoins()}
@@ -155,30 +158,32 @@ const CryptoScreen = () => {
           keyExtractor={(item) => item.id}
           onEndReached={() => fetchCoins(page + 1)}
           onEndReachedThreshold={0.5}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
               refreshing={loading}
               onRefresh={refetchCoins}
-              colors={["#03A9F4"]}
-              tintColor="#03A9F4"
+              colors={[COLORS.violet]}
+              tintColor={COLORS.violet}
             />
           }
           ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <LottieView
-                source={require("../assets/lottie/progress.json")}
-                autoPlay
-                loop
-                style={styles.loadingAnimation}
-              />
-            </View>
-          }
-          ListFooterComponent={
             loading ? (
-              <View style={styles.footerLoading}>
-            
+              <View style={styles.empty}>
+                <LottieView
+                  source={require("../assets/lottie/progress.json")}
+                  autoPlay
+                  loop
+                  style={styles.loadingAnimation}
+                />
               </View>
-            ) : null
+            ) : (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>Nothing here yet</Text>
+                <Text style={styles.emptyHint}>No coins match this tab right now.</Text>
+              </View>
+            )
           }
         />
       </Animated.View>
@@ -187,84 +192,69 @@ const CryptoScreen = () => {
 };
 
 const styles = StyleSheet.create({
-  header: {
-    backgroundColor: "#03A9F4",
-    paddingVertical: 20,
-    paddingHorizontal: 16,
-    borderBottomLeftRadius: 20,
-    borderBottomRightRadius: 20,
-    elevation: 5,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
+  screen: {
+    flex: 1,
+    backgroundColor: COLORS.background,
   },
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "center",
+  tabsWrap: {
+    marginBottom: 12,
   },
-  lottieAnimation: {
-    width: 70,
-    height: 70,
-    marginRight:0,
-  },
-  headerTextContainer: {
-    flexDirection: "column",
-  },
-  headerTitle: {
-    fontSize: 24,
-    fontWeight: "bold",
-    color: "#fff",
-    fontFamily: "DroidSans",
-  },
-  headerSubtitle: {
-    fontSize: 12,
-    color: "#ddd",
-    fontFamily: "DroidSans",
-  },
-  tabContainer: {
-    flexDirection: "row",
-    justifyContent: "space-around",
-    paddingVertical: 10,
-    backgroundColor: "#fff",
+  tabs: {
+    paddingHorizontal: PAGE_PADDING,
   },
   tab: {
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    borderRadius: 20,
+    height: 44,
+    paddingHorizontal: 18,
+    marginRight: 8,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#f5f5f5',
+  tabActive: {
+    backgroundColor: COLORS.text,
+    borderColor: COLORS.text,
+  },
+  tabText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: COLORS.muted,
+  },
+  tabTextActive: {
+    color: "#FFFFFF",
+  },
+  listContent: {
+    paddingBottom: 24,
+  },
+  empty: {
+    alignItems: "center",
+    marginTop: 60,
   },
   loadingAnimation: {
     width: 150,
     height: 150,
   },
-
-  tabText: {
-    fontSize: 14,
-    color: "#666",
-  },
-  activeTabText: {
-    color: "#03A9F4",
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: "center",
+  emptyCard: {
     alignItems: "center",
-    marginTop: 100,
+    marginHorizontal: PAGE_PADDING,
+    marginTop: 24,
+    padding: 24,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    borderColor: "rgba(15, 23, 42, 0.2)",
   },
-  footerLoading: {
-    height: 100,
-    justifyContent: "center",
-    alignItems: "center",
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: COLORS.text,
   },
-  footerAnimation: {
-    width: 80,
-    height: 80,
+  emptyHint: {
+    fontSize: 13,
+    color: COLORS.muted,
+    marginTop: 4,
   },
 });
 

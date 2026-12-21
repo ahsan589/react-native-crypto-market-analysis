@@ -1,23 +1,39 @@
-# React Native Crypto Market Analysis App
+﻿# Crypto Market Analysis
 
-A mobile application built using React Native that provides real-time cryptocurrency market analysis, trends, and data visualization. The app integrates live market data APIs and features like AI-driven predictions, watchlist management, and detailed coin information.
+A React Native app for tracking cryptocurrency markets, exploring coin details, following crypto news, and viewing market signals.
 
-## 🚀 Features
+## Features
 
-- 📈 Live cryptocurrency prices and market trends
-- 🔍 Search functionality to find specific coins
-- ⭐ Add/remove coins from a personalized watchlist
-- 📊 View detailed coin information and charts
-- 🤖 AI model integration for price trend analysis
-- 🔒 User authentication (Sign in / Sign up)
-- 🧭 Simple and user-friendly navigation
+- Live market data, search, gainers and losers, and coin detail charts
+- Watchlists and exchange information
+- Crypto news with community sentiment
+- Video learning and social trading platforms
+- Demo spot and futures trading with portfolio tracking
+- Rule-based price outlook and risk indicators
+- Price alerts and account support
 
-## 🛠️ Technologies Used
+## Screenshots
 
-- **React Native** (Frontend UI)
-- **JavaScript / TypeScript**
-- **Axios** (API calls)
-- **React Navigation** (for routing)
-- **CoinGecko,CoinMarketCap API** (crypto data)
-- **TensorFlow / Flask** (for AI backend if applicable)
+The screenshots are promotional captures of the app’s main screens. Prices and market figures shown are sample values from the capture date.
 
+![Crypto market overview](screenshots/screenshot_01.png)
+
+See the [screenshot gallery and descriptions](screenshots/README.md) for all 15 screens.
+
+## Android APK
+
+Download the preview APK from [GitHub Releases](https://github.com/ahsan589/react-native-crypto-market-analysis/releases/latest). See the release notes for the build date and included changes.
+
+To build an APK with EAS:
+
+```sh
+npm install
+npx eas-cli build --platform android --profile preview
+```
+
+## Development
+
+```sh
+npm install
+npx expo start
+```

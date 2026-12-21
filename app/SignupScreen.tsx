@@ -9,10 +9,11 @@ import {
   Platform,
   Modal
 } from "react-native";
-import CustomAlert from "@/components/CustomAlert";
 import { FontAwesome } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import LottieView from "lottie-react-native";
+import { createUserWithEmailAndPassword, sendEmailVerification, updateProfile } from "firebase/auth";
+import { auth } from "@/services/firebase";
 
 export default function SignUp() {
     const router = useRouter();
@@ -21,8 +22,7 @@ export default function SignUp() {
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
-    const [otp, setOtp] = useState("");
-    const [isOtpVisible, setIsOtpVisible] = useState(false);
+    const [isVerificationVisible, setIsVerificationVisible] = useState(false);
     const [alertVisible, setAlertVisible] = useState(false);
     const [alertMessage, setAlertMessage] = useState("");
     const [isLoading, setIsLoading] = useState(false);
@@ -55,47 +55,16 @@ export default function SignUp() {
             return;
         }
 
+        const normalizedEmail = email.trim().toLowerCase();
+        const displayName = name.trim();
         setIsLoading(true);
         try {
-            const response = await fetch("http://192.168.43.28:3000/register", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ name, email, password }),
-            });
-
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.message || "Registration failed");
-
-            showAlert("Registration successful! Check your email for OTP");
-            setIsOtpVisible(true);
-        } catch (error: any) {
-            showAlert(error.message || "Registration failed. Please try again.");
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    const onVerifyOtp = async () => {
-        if (!otp || otp.length !== 6) {
-            showAlert("Please enter a valid 6-digit OTP");
-            return;
-        }
-
-        setIsLoading(true);
-        try {
-            const response = await fetch("http://192.168.43.28:3000/verify-otp", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email, otp }),
-            });
-
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.message || "OTP verification failed");
-
-            showAlert("Account verified successfully!");
-            router.push("./LoginScreen");
-        } catch (error: any) {
-            showAlert(error.message || "OTP verification failed");
+            const credential = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
+            await updateProfile(credential.user, { displayName });
+            await sendEmailVerification(credential.user);
+            setIsVerificationVisible(true);
+        } catch (error: unknown) {
+            showAlert(error instanceof Error ? error.message : "Registration failed. Please try again.");
         } finally {
             setIsLoading(false);
         }
@@ -190,9 +159,8 @@ export default function SignUp() {
                         </Text>
                     </TouchableOpacity>
 
-                    {/* OTP Dialog */}
                     <Modal
-                        visible={isOtpVisible}
+                        visible={isVerificationVisible}
                         transparent={true}
                         animationType="fade"
                     >
@@ -200,38 +168,16 @@ export default function SignUp() {
                             <View style={styles.otpDialog}>
                                 <Text style={styles.otpTitle}>Verify Email</Text>
                                 <Text style={styles.otpSubtitle}>
-                                    Enter the 6-digit code sent to {email}
+                                    A verification link has been sent to {email.trim()}. Verify your email before signing in.
                                 </Text>
-
-                                <View style={styles.inputContainer}>
-                                    <FontAwesome name="key" size={20} color="#03A9F4" style={styles.icon} />
-                                    <TextInput
-                                        placeholder="Enter OTP"
-                                        placeholderTextColor="#999"
-                                        style={styles.input}
-                                        value={otp}
-                                        onChangeText={setOtp}
-                                        keyboardType="numeric"
-                                        maxLength={6}
-                                        autoFocus
-                                    />
-                                </View>
-
                                 <TouchableOpacity
-                                    style={[styles.button, isLoading && styles.disabledButton]}
-                                    onPress={onVerifyOtp}
-                                    disabled={isLoading}
+                                    style={styles.button}
+                                    onPress={() => {
+                                        setIsVerificationVisible(false);
+                                        router.replace("/LoginScreen");
+                                    }}
                                 >
-                                    <Text style={styles.buttonText}>
-                                        {isLoading ? "Verifying..." : "Verify OTP"}
-                                    </Text>
-                                </TouchableOpacity>
-
-                                <TouchableOpacity
-                                    style={styles.cancelButton}
-                                    onPress={() => setIsOtpVisible(false)}
-                                >
-                                    <Text style={styles.cancelText}>Cancel</Text>
+                                    <Text style={styles.buttonText}>Continue to Sign In</Text>
                                 </TouchableOpacity>
                             </View>
                         </View>

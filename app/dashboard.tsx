@@ -1,18 +1,16 @@
-import React, { useState, useEffect } from "react";
+import React from "react";
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   Image,
-  Switch,
-  Animated,
 } from "react-native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createDrawerNavigator } from "@react-navigation/drawer";
-import Ionicons from "react-native-vector-icons/Ionicons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Href, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { DrawerContentScrollView } from "@react-navigation/drawer";
 
 // Screen imports
 import CryptoScreen from "../screens/CryptoScreen";
@@ -20,15 +18,14 @@ import HomeScreen from "../screens/HomeScreen";
 import MarketScreen from "../screens/MarketScreen";
 import WatchlistScreen from "../screens/WatchlistScreen";
 import AboutScreen from "../screens/AboutScreen";
-import ChangeThemeScreen from "../screens/ChangeThemeScreen";
-import HelpSupportScreen from "../screens/HelpSupportScreen";
+import DemiScreen from "../screens/DemiScreen";
+import HelpSupportScreen from "../screens/HelpAndSupportScreen";
 import NewsScreen from "@/screens/NewsScreen";
-import SocialTradingScreen from "@/screens/SocialTradingScreen ";
-import Login from "./LoginScreen";
-import { COLORS, ICONS } from "./constants";
+import SocialTradingScreen from "@/screens/SocialTradingScreen";
+import { COLORS, TAB_ICONS } from "./constants";
 import { Alert } from "react-native";
-import Icon from "react-native-vector-icons/Ionicons";
-import LottieView from "lottie-react-native";
+import { signOut } from "firebase/auth";
+import { auth } from "@/services/firebase";
 
 const Tab = createBottomTabNavigator();
 const Drawer = createDrawerNavigator();
@@ -39,14 +36,9 @@ function TabNavigation() {
     <Tab.Navigator
       screenOptions={({ route }) => ({
         tabBarIcon: ({ focused, color, size }) => {
-          const iconName = ICONS[route.name as keyof typeof ICONS] || "logo-bitcoin";
-          return (
-            <Ionicons
-              name={focused ? iconName : `${iconName}`}
-              size={size}
-              color={color}
-            />
-          );
+          const iconNames = TAB_ICONS[route.name] ?? TAB_ICONS.Home;
+          const name = focused ? iconNames.active : iconNames.inactive;
+          return <Ionicons name={name as never} size={size} color={color} />;
         },
         tabBarActiveTintColor: COLORS.primary,
         tabBarInactiveTintColor: COLORS.gray,
@@ -74,13 +66,13 @@ function TabNavigation() {
 
 // Drawer Content Component
 function DrawerContent(props: any) {
-  const animatedValue = new Animated.Value(1);
   const router = useRouter();
 
   
  
   const handleLogout = async () => {
     try {
+      await signOut(auth);
       router.replace("/LoginScreen");
       Alert.alert("Success", "You have been logged out.");
     } catch (error) {
@@ -92,7 +84,10 @@ function DrawerContent(props: any) {
 
 
   return (
-    <View style={styles.drawerContainer}>
+    <DrawerContentScrollView
+      {...props}
+      contentContainerStyle={styles.drawerContainer}
+    >
       {/* Drawer Header */}
       <View style={styles.header}>
         <Image source={require("../assets/images/crypto.png")} style={styles.lottieAnimation} />
@@ -107,21 +102,25 @@ function DrawerContent(props: any) {
         <Text style={styles.sectionHeaderText}>MENU</Text>
       </View>
       {[
-         { name: "DemiScreen", icon: "logo-bitcoin" },
-        { name: "About", icon: "information-circle-outline" },
-        { name: "HelpSupport", icon: "help-circle-outline" },
-        { name: "SocialTradingScreen", icon: "people-outline" },
-      ].map((item, index) => (
+        { name: "Crypto-Market-Analysis", label: "Dashboard", icon: "grid-outline" },
+        { name: "DemiScreen", label: "Trade", icon: "card-outline" },
+        { name: "About", label: "About", icon: "information-circle-outline" },
+        { name: "HelpSupport", label: "Help & Support", icon: "help-circle-outline" },
+        { name: "SocialTradingScreen", label: "Social Trading", icon: "people-outline" },
+      ].map((item) => (
         <TouchableOpacity
-          key={index}
+          key={item.name}
           style={styles.menuItemCard}
-          onPress={() => props.navigation.navigate(item.name)}
+          onPress={() => {
+            props.navigation.navigate(item.name);
+            props.navigation.closeDrawer();
+          }}
           activeOpacity={0.7}
         >
           <View style={styles.iconContainer}>
-            <Ionicons name={item.icon} size={20} color={COLORS.primary} />
+            <Ionicons name={item.icon as never} size={20} color={COLORS.primary} />
           </View>
-          <Text style={styles.menuText}>{item.name}</Text>
+          <Text style={styles.menuText}>{item.label}</Text>
         </TouchableOpacity>
         
            
@@ -133,7 +132,7 @@ function DrawerContent(props: any) {
          onPress={handleLogout}>
 
          <View style={styles.iconContainer}>
-          <Icon name="log-out-outline" size={20} color={COLORS.primary} />
+          <Ionicons name="log-out-outline" size={20} color={COLORS.primary} />
           </View>
          <Text style={styles.menuText}>Logout</Text>
        </TouchableOpacity>
@@ -141,7 +140,7 @@ function DrawerContent(props: any) {
                     @CryptoMarketAnalysis 2025{"\n"}  
                     All rights reserved | University of Education  
                 </Text>  
-      </View>
+      </DrawerContentScrollView>
   );
 }
 
@@ -151,15 +150,20 @@ export default function Dashboard() {
     <Drawer.Navigator
       drawerContent={(props) => <DrawerContent {...props} />}
       screenOptions={{
+        drawerType: "front",
         drawerStyle: {
-          width: "70%",
+          width: "78%",
           backgroundColor: COLORS.white,
+          borderTopRightRadius: 24,
+          borderBottomRightRadius: 24,
         },
         drawerItemStyle: { display: 'none' },
-        drawerHideStatusBarOnOpen: false
+        drawerHideStatusBarOnOpen: false,
+        overlayColor: "rgba(0,0,0,0.45)",
       }}
     >
       <Drawer.Screen name="Crypto-Market-Analysis" component={TabNavigation} />
+      <Drawer.Screen name="DemiScreen" component={DemiScreen} />
       <Drawer.Screen name="About" component={AboutScreen} />
       <Drawer.Screen name="HelpSupport" component={HelpSupportScreen} />
       <Drawer.Screen name="SocialTradingScreen" component={SocialTradingScreen} />

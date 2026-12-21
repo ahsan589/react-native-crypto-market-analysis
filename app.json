@@ -1,23 +1,23 @@
 {
   "expo": {
-    "name": "Example",
-    "slug": "Example",
+    "name": "Crypto Market Analysis",
+    "slug": "crypto-market-analysis",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/logo.png",
     "scheme": "myapp",
     "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./assets/images/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#0f0c29"
     },
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "foregroundImage": "./assets/images/logo.png",
         "backgroundColor": "#ffffff"
       },
       "package": "com.example.myapp"
@@ -33,13 +33,21 @@
         "expo-notifications",
         {
           "icon": "./assets/images/notification.png",
-          "color": "#6200ee",
-          "sounds": ["./assets/sounds/notification.wav"]
+          "color": "#6200ee"
         }
       ]
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "887cc94a-d8ac-4527-bb64-67fa9d490dd8"
+      }
+    },
+    "owner": "ahsan122"
   }
 }

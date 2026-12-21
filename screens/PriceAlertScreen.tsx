@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -7,17 +7,18 @@ import {
   ActivityIndicator,
   TextInput,
   FlatList,
-  Dimensions,
   KeyboardAvoidingView,
   Platform,
-} from 'react-native';
-import { Picker } from '@react-native-picker/picker';
-import axios from 'axios';
-import Icon from 'react-native-vector-icons/MaterialIcons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import LottieView from 'lottie-react-native';
-import * as Notifications from 'expo-notifications';
-import { Subscription } from 'expo-notifications';
+} from "react-native";
+import { Picker } from "@react-native-picker/picker";
+import axios from "axios";
+import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Notifications from "expo-notifications";
+import { Subscription } from "expo-notifications";
+import ScreenHeader from "@/components/ScreenHeader";
+import LoadingView from "@/components/LoadingView";
+import { COLORS, PAGE_PADDING, SHADOW, formatUsd } from "@/constants/ui";
 
 // Configure notification handler
 Notifications.setNotificationHandler({
@@ -45,24 +46,41 @@ interface PriceAlert {
   createdAt: number;
 }
 
-const ALERTS_STORAGE_KEY = 'PRICE_ALERTS';
+const ALERTS_STORAGE_KEY = "PRICE_ALERTS";
 const PRICE_CHECK_INTERVAL = 30000; // 30 seconds
-const { height, width } = Dimensions.get('window');
 
 const PriceAlertScreen = () => {
-  const [selectedCoin, setSelectedCoin] = useState<string>('');
+  const [selectedCoin, setSelectedCoin] = useState<string>("");
   const [cryptoList, setCryptoList] = useState<Coin[]>([]);
   const [filteredCryptoList, setFilteredCryptoList] = useState<Coin[]>([]);
-  const [targetPrice, setTargetPrice] = useState<string>('');
-  const [alertType, setAlertType] = useState<string>('Above');
+  const [targetPrice, setTargetPrice] = useState<string>("");
+  const [alertType, setAlertType] = useState<string>("Above");
   const [loading, setLoading] = useState<boolean>(true);
   const [alerts, setAlerts] = useState<PriceAlert[]>([]);
   const [fetchingCoins, setFetchingCoins] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const [currentPrice, setCurrentPrice] = useState<number | null>(null);
-  const notificationListener = useRef<Subscription>();
-  const responseListener = useRef<Subscription>();
+  const notificationListener = useRef<Subscription | undefined>(undefined);
+  const responseListener = useRef<Subscription | undefined>(undefined);
+
+  const saveAlerts = async (newAlerts: PriceAlert[]) => {
+    try {
+      await AsyncStorage.setItem(ALERTS_STORAGE_KEY, JSON.stringify(newAlerts));
+      setAlerts(newAlerts);
+    } catch (e) {
+      console.error("Failed to save alerts:", e);
+    }
+  };
+
+  const loadAlerts = async () => {
+    try {
+      const savedAlerts = await AsyncStorage.getItem(ALERTS_STORAGE_KEY);
+      if (savedAlerts) setAlerts(JSON.parse(savedAlerts));
+    } catch (e) {
+      console.error("Failed to load alerts:", e);
+    }
+  };
 
   // Price monitoring function
   const checkPriceAlerts = useCallback(async () => {
@@ -72,9 +90,9 @@ const PriceAlertScreen = () => {
       const response = await axios.get("https://api.coingecko.com/api/v3/coins/markets", {
         params: {
           vs_currency: "usd",
-          ids: alerts.map(alert => alert.coinId).join(','),
-          per_page: alerts.length
-        }
+          ids: alerts.map((alert) => alert.coinId).join(","),
+          per_page: alerts.length,
+        },
       });
 
       const currentPrices = response.data;
@@ -84,30 +102,29 @@ const PriceAlertScreen = () => {
         const coin = currentPrices.find((c: Coin) => c.id === alert.coinId);
         if (!coin) continue;
 
-        const shouldTrigger = alert.alertType === 'Above' 
-          ? coin.current_price >= alert.targetPrice 
-          : coin.current_price <= alert.targetPrice;
+        const shouldTrigger =
+          alert.alertType === "Above"
+            ? coin.current_price >= alert.targetPrice
+            : coin.current_price <= alert.targetPrice;
 
         if (shouldTrigger) {
           await Notifications.scheduleNotificationAsync({
             content: {
-              
               title: `${alert.coinName} Price Alert!`,
               body: `Price is now $${coin.current_price.toFixed(2)} (Target: ${alert.alertType} $${alert.targetPrice.toFixed(2)})`,
-              sound: 'default'
+              sound: "default",
             },
-            trigger: null
+            trigger: null,
           });
           triggeredAlerts.push(alert.id);
         }
       }
 
       if (triggeredAlerts.length > 0) {
-        const updatedAlerts = alerts.filter(alert => !triggeredAlerts.includes(alert.id));
-        saveAlerts(updatedAlerts);
+        saveAlerts(alerts.filter((alert) => !triggeredAlerts.includes(alert.id)));
       }
-    } catch (error) {
-      console.error('Error checking price alerts:', error);
+    } catch (e) {
+      console.error("Error checking price alerts:", e);
     }
   }, [alerts]);
 
@@ -117,24 +134,46 @@ const PriceAlertScreen = () => {
     return () => clearInterval(interval);
   }, [checkPriceAlerts]);
 
+  async function registerForPushNotificationsAsync() {
+    try {
+      if (Platform.OS === "android") {
+        await Notifications.setNotificationChannelAsync("default", {
+          name: "default",
+          importance: Notifications.AndroidImportance.HIGH,
+          vibrationPattern: [0, 250, 250, 250],
+          lightColor: "#FF231F7C",
+        });
+      }
+
+      const { status: existingStatus } = await Notifications.getPermissionsAsync();
+      let finalStatus = existingStatus;
+
+      if (existingStatus !== "granted") {
+        const { status } = await Notifications.requestPermissionsAsync();
+        finalStatus = status;
+      }
+
+      if (finalStatus !== "granted") {
+        console.log("Failed to get push token for push notification!");
+      }
+    } catch (e) {
+      console.error("Error setting up notifications:", e);
+    }
+  }
+
   useEffect(() => {
     registerForPushNotificationsAsync();
 
-    notificationListener.current = Notifications.addNotificationReceivedListener(notification => {
-      console.log('Notification received:', notification);
+    notificationListener.current = Notifications.addNotificationReceivedListener((notification) => {
+      console.log("Notification received:", notification);
     });
-
-    responseListener.current = Notifications.addNotificationResponseReceivedListener(response => {
-      console.log('User interacted with notification:', response);
+    responseListener.current = Notifications.addNotificationResponseReceivedListener((response) => {
+      console.log("User interacted with notification:", response);
     });
 
     return () => {
-      if (notificationListener.current) {
-        Notifications.removeNotificationSubscription(notificationListener.current);
-      }
-      if (responseListener.current) {
-        Notifications.removeNotificationSubscription(responseListener.current);
-      }
+      notificationListener.current?.remove();
+      responseListener.current?.remove();
     };
   }, []);
 
@@ -142,18 +181,13 @@ const PriceAlertScreen = () => {
     const fetchCryptoList = async () => {
       try {
         const response = await axios.get("https://api.coingecko.com/api/v3/coins/markets", {
-          params: {
-            vs_currency: "usd",
-            order: "market_cap_desc",
-            per_page: 100,
-            page: 1,
-          },
+          params: { vs_currency: "usd", order: "market_cap_desc", per_page: 100, page: 1 },
         });
         setCryptoList(response.data);
         setFilteredCryptoList(response.data);
-      } catch (error) {
-        console.error('API Error:', error);
-        setError('Failed to fetch cryptocurrency list. Please try again later.');
+      } catch (e) {
+        console.error("API Error:", e);
+        setError("Failed to fetch cryptocurrency list. Please try again later.");
       } finally {
         setLoading(false);
         setFetchingCoins(false);
@@ -166,11 +200,13 @@ const PriceAlertScreen = () => {
 
   useEffect(() => {
     if (searchQuery) {
-      const filtered = cryptoList.filter((crypto) =>
-        crypto.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        crypto.symbol.toLowerCase().includes(searchQuery.toLowerCase())
+      const query = searchQuery.toLowerCase();
+      setFilteredCryptoList(
+        cryptoList.filter(
+          (crypto) =>
+            crypto.name.toLowerCase().includes(query) || crypto.symbol.toLowerCase().includes(query)
+        )
       );
-      setFilteredCryptoList(filtered);
     } else {
       setFilteredCryptoList(cryptoList);
     }
@@ -178,75 +214,26 @@ const PriceAlertScreen = () => {
 
   useEffect(() => {
     if (selectedCoin) {
-      const coin = cryptoList.find(c => c.id === selectedCoin);
-      if (coin) {
-        setCurrentPrice(coin.current_price);
-      }
+      const coin = cryptoList.find((c) => c.id === selectedCoin);
+      if (coin) setCurrentPrice(coin.current_price);
+    } else {
+      setCurrentPrice(null);
     }
   }, [selectedCoin, cryptoList]);
 
-  const loadAlerts = async () => {
-    try {
-      const savedAlerts = await AsyncStorage.getItem(ALERTS_STORAGE_KEY);
-      if (savedAlerts) {
-        const parsedAlerts = JSON.parse(savedAlerts);
-        setAlerts(parsedAlerts);
-      }
-    } catch (error) {
-      console.error('Failed to load alerts:', error);
-    }
-  };
-
-  const saveAlerts = async (newAlerts: PriceAlert[]) => {
-    try {
-      await AsyncStorage.setItem(ALERTS_STORAGE_KEY, JSON.stringify(newAlerts));
-      setAlerts(newAlerts);
-    } catch (error) {
-      console.error('Failed to save alerts:', error);
-    }
-  };
-
-  async function registerForPushNotificationsAsync() {
-    try {
-      if (Platform.OS === 'android') {
-        await Notifications.setNotificationChannelAsync('default', {
-          name: 'default',
-          importance: Notifications.AndroidImportance.HIGH,
-          vibrationPattern: [0, 250, 250, 250],
-          lightColor: '#FF231F7C',
-        });
-      }
-
-      const { status: existingStatus } = await Notifications.getPermissionsAsync();
-      let finalStatus = existingStatus;
-      
-      if (existingStatus !== 'granted') {
-        const { status } = await Notifications.requestPermissionsAsync();
-        finalStatus = status;
-      }
-      
-      if (finalStatus !== 'granted') {
-        console.log('Failed to get push token for push notification!');
-        return;
-      }
-    } catch (error) {
-      console.error('Error setting up notifications:', error);
-    }
-  }
-
   const setPriceAlert = () => {
     if (!selectedCoin || !targetPrice) {
-      setError('Please select a coin and enter a target price.');
+      setError("Please select a coin and enter a target price.");
       return;
     }
 
     const priceValue = parseFloat(targetPrice);
     if (isNaN(priceValue)) {
-      setError('Please enter a valid price.');
+      setError("Please enter a valid price.");
       return;
     }
 
-    const selected = cryptoList.find(coin => coin.id === selectedCoin);
+    const selected = cryptoList.find((coin) => coin.id === selectedCoin);
     if (!selected) return;
 
     const newAlert: PriceAlert = {
@@ -259,120 +246,116 @@ const PriceAlertScreen = () => {
       createdAt: Date.now(),
     };
 
-    const updatedAlerts = [...alerts, newAlert];
-    saveAlerts(updatedAlerts);
-    setTargetPrice('');
+    saveAlerts([...alerts, newAlert]);
+    setTargetPrice("");
     setError(null);
-    
+
     Notifications.scheduleNotificationAsync({
       content: {
-        title: 'Alert Set Successfully',
+        title: "Alert Set Successfully",
         body: `Alert set for ${selected.name} (${selected.symbol.toUpperCase()})`,
-        sound: 'default'
+        sound: "default",
       },
-      trigger: null
+      trigger: null,
     });
   };
-
-  if (loading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <LottieView
-          source={require('../assets/lottie/progress.json')}
-          autoPlay
-          loop
-          style={styles.loadingAnimation}
-        />
-      </View>
-    );
-  }
 
   const removeAlert = (id: string) => {
-    const updatedAlerts = alerts.filter(alert => alert.id !== id);
-    saveAlerts(updatedAlerts);
+    saveAlerts(alerts.filter((alert) => alert.id !== id));
     Notifications.scheduleNotificationAsync({
       content: {
-        title: 'Alert Removed',
-        body: 'Price alert removed successfully',
-        sound: 'default'
+        title: "Alert Removed",
+        body: "Price alert removed successfully",
+        sound: "default",
       },
-      trigger: null
+      trigger: null,
     });
   };
 
-  const formatDate = (timestamp: number) => {
-    return new Date(timestamp).toLocaleString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
+  const formatDate = (timestamp: number) =>
+    new Date(timestamp).toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
     });
-  };
+
+  if (loading) return <LoadingView />;
+
+  const canSubmit = !!selectedCoin && !!targetPrice;
 
   const renderAlertItem = ({ item }: { item: PriceAlert }) => (
     <View style={styles.alertItem}>
-      <View style={styles.alertInfo}>
-        <View style={styles.alertHeader}>
-          <Text style={styles.alertCoin}>{item.coinName} ({item.coinSymbol})</Text>
-          <Text style={styles.alertTime}>{formatDate(item.createdAt)}</Text>
-        </View>
-        <Text style={styles.alertDetails}>
-          Alert when price is {item.alertType.toLowerCase()} ${item.targetPrice.toFixed(6)}
-        </Text>
+      <View style={styles.alertIcon}>
+        <Ionicons
+          name={item.alertType === "Above" ? "arrow-up" : "arrow-down"}
+          size={18}
+          color={item.alertType === "Above" ? COLORS.buy : COLORS.sell}
+        />
       </View>
-      <TouchableOpacity 
+      <View style={styles.alertInfo}>
+        <Text style={styles.alertCoin} numberOfLines={1}>
+          {item.coinName} ({item.coinSymbol})
+        </Text>
+        <Text style={styles.alertDetails}>
+          When price is {item.alertType.toLowerCase()} {formatUsd(item.targetPrice)}
+        </Text>
+        <Text style={styles.alertTime}>{formatDate(item.createdAt)}</Text>
+      </View>
+      <TouchableOpacity
         onPress={() => removeAlert(item.id)}
         style={styles.deleteButton}
+        accessibilityRole="button"
+        accessibilityLabel={`Delete alert for ${item.coinName}`}
       >
-        <Icon name="delete" size={24} color="#ff4444" />
+        <Ionicons name="trash-outline" size={22} color={COLORS.sell} />
       </TouchableOpacity>
     </View>
   );
 
-  const renderHeader = () => (
+  // Kept as an element (not a component) so typing in the inputs doesn't remount it and close the keyboard
+  const header = (
     <>
-      <View style={styles.header}>
-        <View style={styles.headerRow}>
-          <LottieView
-            source={require('../assets/lottie/noti.json')}
-            autoPlay
-            loop
-            style={styles.lottieAnimation}
-          />
-          <View style={styles.headerTextContainer}>
-            <Text style={styles.headerTitle}>Price Alerts</Text>
-            <Text style={styles.headerSubtitle}>Get notified when prices hit your targets</Text>
-          </View>
-        </View>
-      </View>
+      <ScreenHeader
+        title="Price Alerts"
+        subtitle="Get notified when prices hit your targets"
+        animation={require("../assets/lottie/noti.json")}
+      />
 
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Create New Alert</Text>
-        
-        <View style={styles.searchContainer}>
-          <Icon name="search" size={20} color="#888" style={styles.searchIcon} />
+
+        <View style={styles.searchBox}>
+          <Ionicons name="search-outline" size={20} color={COLORS.subtle} />
           <TextInput
-            style={styles.searchBar}
+            style={styles.searchInput}
             placeholder="Search cryptocurrency..."
-            placeholderTextColor="#888"
+            placeholderTextColor={COLORS.subtle}
             value={searchQuery}
             onChangeText={setSearchQuery}
+            autoCorrect={false}
+            accessibilityLabel="Search cryptocurrency"
           />
           {searchQuery ? (
-            <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearSearchButton}>
-              <Icon name="close" size={20} color="#888" />
+            <TouchableOpacity
+              onPress={() => setSearchQuery("")}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityLabel="Clear search"
+            >
+              <Ionicons name="close-circle" size={20} color={COLORS.subtle} />
             </TouchableOpacity>
           ) : null}
         </View>
 
-        <View style={styles.pickerContainer}>
+        <View style={styles.pickerBox}>
           {fetchingCoins ? (
-            <ActivityIndicator size="small" color="#6200ee" />
+            <ActivityIndicator size="small" color={COLORS.violet} />
           ) : (
             <Picker
               selectedValue={selectedCoin}
               onValueChange={setSelectedCoin}
               style={styles.picker}
+              dropdownIconColor={COLORS.muted}
             >
               <Picker.Item label="Select a cryptocurrency..." value="" />
               {filteredCryptoList.map((crypto) => (
@@ -387,408 +370,244 @@ const PriceAlertScreen = () => {
         </View>
 
         {currentPrice !== null && (
-          <View style={styles.priceContainer}>
-            <Text style={styles.currentPriceLabel}>Current Price:</Text>
-            <Text style={styles.currentPriceValue}>
-              ${currentPrice.toLocaleString('en-US', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 8
-              })}
-            </Text>
+          <View style={styles.priceRow}>
+            <Text style={styles.label}>Current price</Text>
+            <Text style={styles.currentPrice}>{formatUsd(currentPrice)}</Text>
           </View>
         )}
 
-        <View style={styles.alertTypeContainer}>
-          <Text style={styles.alertTypeLabel}>Alert Type:</Text>
-          <View style={styles.alertTypeButtons}>
-            <TouchableOpacity
-              style={[
-                styles.alertTypeButton,
-                alertType === 'Above' && styles.alertTypeButtonActive
-              ]}
-              onPress={() => setAlertType('Above')}
-            >
-              <Icon 
-                name="arrow-upward" 
-                size={16} 
-                color={alertType === 'Above' ? '#fff' : '#03A9F4'} 
-                style={styles.alertTypeIcon} 
-              />
-              <Text style={[
-                styles.alertTypeButtonText,
-                alertType === 'Above' && styles.alertTypeButtonTextActive
-              ]}>
-                Above
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.alertTypeButton,
-                alertType === 'Below' && styles.alertTypeButtonActive
-              ]}
-              onPress={() => setAlertType('Below')}
-            >
-              <Icon 
-                name="arrow-downward" 
-                size={16} 
-                color={alertType === 'Below' ? '#fff' : '#03A9F4'} 
-                style={styles.alertTypeIcon} 
-              />
-              <Text style={[
-                styles.alertTypeButtonText,
-                alertType === 'Below' && styles.alertTypeButtonTextActive
-              ]}>
-                Below
-              </Text>
-            </TouchableOpacity>
-          </View>
+        <Text style={styles.label}>Alert type</Text>
+        <View style={styles.segment}>
+          {(["Above", "Below"] as const).map((type, index) => {
+            const selected = alertType === type;
+            return (
+              <TouchableOpacity
+                key={type}
+                style={[styles.segmentButton, index === 0 && styles.segmentGap, selected && styles.segmentActive]}
+                onPress={() => setAlertType(type)}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+              >
+                <Ionicons
+                  name={type === "Above" ? "arrow-up" : "arrow-down"}
+                  size={16}
+                  color={selected ? COLORS.ink : COLORS.muted}
+                />
+                <Text style={[styles.segmentText, selected && styles.segmentTextActive]}>{type}</Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
-        <View style={styles.priceInputContainer}>
-          <Text style={styles.priceInputLabel}>Target Price (USD):</Text>
-          <TextInput
-            style={styles.priceInput}
-            placeholder="0.00"
-            placeholderTextColor="#888"
-            value={targetPrice}
-            onChangeText={setTargetPrice}
-            keyboardType="numeric"
-          />
-        </View>
+        <Text style={[styles.label, styles.labelSpaced]}>Target price (USD)</Text>
+        <TextInput
+          style={styles.priceInput}
+          placeholder="0.00"
+          placeholderTextColor={COLORS.subtle}
+          value={targetPrice}
+          onChangeText={(text) => setTargetPrice(text.replace(/,/g, ".").replace(/[^0-9.]/g, ""))}
+          keyboardType="decimal-pad"
+          accessibilityLabel="Target price in USD"
+        />
 
         <TouchableOpacity
-          style={[
-            styles.setAlertButton,
-            (!selectedCoin || !targetPrice) && styles.disabledButton
-          ]}
+          style={[styles.submitButton, !canSubmit && styles.submitDisabled]}
           onPress={setPriceAlert}
-          disabled={!selectedCoin || !targetPrice}
+          disabled={!canSubmit}
+          accessibilityRole="button"
+          activeOpacity={0.85}
         >
-          <Icon name="add-alert" size={20} color="#fff" style={styles.buttonIcon} />
-          <Text style={styles.buttonText}>Set Price Alert</Text>
+          <Ionicons name="notifications-outline" size={20} color={COLORS.ink} />
+          <Text style={styles.submitText}>Set Price Alert</Text>
         </TouchableOpacity>
       </View>
 
       {error && (
         <View style={styles.errorCard}>
-          <Icon name="error-outline" size={24} color="#ff4444" />
+          <Ionicons name="alert-circle-outline" size={22} color={COLORS.sell} />
           <Text style={styles.errorText}>{error}</Text>
         </View>
       )}
 
       <View style={styles.alertsHeader}>
         <Text style={styles.alertsTitle}>Your Active Alerts</Text>
-        <Text style={styles.alertsCount}>{alerts.length} alert{alerts.length !== 1 ? 's' : ''}</Text>
+        <Text style={styles.alertsCount}>
+          {alerts.length} alert{alerts.length !== 1 ? "s" : ""}
+        </Text>
       </View>
     </>
   );
 
-  const renderEmptyState = () => (
+  const emptyState = (
     <View style={styles.emptyAlerts}>
-      <Icon name="notifications-off" size={40} color="#ccc" />
-      <Text style={styles.emptyText}>No active price alerts</Text>
-      <Text style={styles.emptySubtext}>Set your first alert above</Text>
+      <Ionicons name="notifications-off-outline" size={36} color={COLORS.subtle} />
+      <Text style={styles.emptyTitle}>No active price alerts</Text>
+      <Text style={styles.emptyHint}>Set your first alert above</Text>
     </View>
   );
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
       style={styles.container}
       keyboardVerticalOffset={90}
     >
-      {alerts.length === 0 ? (
-        <FlatList
-          ListHeaderComponent={
-            <>
-              {renderHeader()}
-              {renderEmptyState()}
-            </>
-          }
-          data={[]}
-          renderItem={null}
-          contentContainerStyle={styles.scrollContainer}
-        />
-      ) : (
-        <FlatList
-          ListHeaderComponent={renderHeader}
-          data={alerts}
-          renderItem={renderAlertItem}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.scrollContainer}
-        />
-      )}
+      <FlatList
+        ListHeaderComponent={header}
+        ListEmptyComponent={emptyState}
+        data={alerts}
+        renderItem={renderAlertItem}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.listContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      />
     </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#f5f5f5',
-  },
-  scrollContainer: {
-    paddingBottom: 30,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#f5f5f5',
-  },
-  loadingAnimation: {
-    width: 150,
-    height: 150,
-  },
-  header: {
-    backgroundColor: "#03A9F4",
-    paddingVertical: 20,
-    paddingHorizontal: 16,
-    borderBottomLeftRadius: 20,
-    borderBottomRightRadius: 20,
-    marginBottom: 16,
-    elevation: 4,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  lottieAnimation: {
-    width: 60,
-    height: 60,
-  },
-  headerTextContainer: {
-    flexDirection: 'column',
-    flex: 1,
-  },
-  headerTitle: {
-    fontSize: 24,
-    fontWeight: "bold",
-    color: "#fff",
-  },
-  headerSubtitle: {
-    fontSize: 14,
-    color: "#ddd",
-  },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  listContent: { paddingBottom: 30 },
   card: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
+    marginHorizontal: PAGE_PADDING,
+    marginBottom: 16,
     padding: 16,
-    marginBottom: 16,
-    marginHorizontal: 16,
-    elevation: 2,
-  },
-  cardTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginBottom: 16,
-    color: '#333',
-  },
-  searchContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#f5f5f5',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    marginBottom: 16,
-  },
-  searchIcon: {
-    marginRight: 8,
-  },
-  searchBar: {
-    flex: 1,
-    height: 40,
-    color: '#333',
-  },
-  clearSearchButton: {
-    padding: 4,
-  },
-  pickerContainer: {
+    borderRadius: 22,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: '#e0e0e0',
-    borderRadius: 8,
-    marginBottom: 16,
-    backgroundColor: '#fff',
-    overflow: 'hidden',
+    borderColor: COLORS.border,
+    ...SHADOW,
   },
-  picker: {
-    height: 50,
-  },
-  priceContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-    paddingHorizontal: 8,
-  },
-  currentPriceLabel: {
-    fontSize: 14,
-    color: '#666',
-  },
-  currentPriceValue: {
-    fontSize: 14,
-    color: '#03A9F4',
-    fontWeight: 'bold',
-  },
-  alertTypeContainer: {
-    marginBottom: 16,
-  },
-  alertTypeLabel: {
-    fontSize: 14,
-    color: '#666',
-    marginBottom: 8,
-  },
-  alertTypeButtons: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  alertTypeButton: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 8,
-    backgroundColor: '#f5f5f5',
-    marginHorizontal: 4,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#e0e0e0',
-    flexDirection: 'row',
-    justifyContent: 'center',
-  },
-  alertTypeButtonActive: {
-    backgroundColor: '#03A9F4',
-    borderColor: '#03A9F4',
-  },
-  alertTypeIcon: {
-    marginRight: 6,
-  },
-  alertTypeButtonText: {
-    color: '#666',
-  },
-  alertTypeButtonTextActive: {
-    color: '#fff',
-  },
-  priceInputContainer: {
-    marginBottom: 16,
-  },
-  priceInputLabel: {
-    fontSize: 14,
-    color: '#666',
-    marginBottom: 8,
-  },
-  priceInput: {
-    height: 50,
-    borderWidth: 1,
-    borderColor: '#e0e0e0',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    backgroundColor: '#fff',
-  },
-  setAlertButton: {
-    backgroundColor: '#03A9F4',
-    borderRadius: 8,
-    padding: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 2,
-  },
-  buttonIcon: {
-    marginRight: 8,
-  },
-  disabledButton: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    color: '#ffffff',
-    fontWeight: 'bold',
-  },
-  errorCard: {
-    backgroundColor: '#fff0f0',
-    borderRadius: 8,
-    padding: 12,
-    marginHorizontal: 16,
-    marginBottom: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#ff4444',
-  },
-  errorText: {
-    color: '#d32f2f',
-    marginLeft: 8,
-    flex: 1,
-  },
-  alertsHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  cardTitle: { fontSize: 18, fontWeight: "600", color: COLORS.text, marginBottom: 16 },
+  searchBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: 48,
+    paddingHorizontal: 14,
     marginBottom: 12,
-    marginHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: COLORS.input,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
   },
-  alertsTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#333',
+  searchInput: { flex: 1, marginLeft: 10, fontSize: 15, color: COLORS.text, padding: 0 },
+  pickerBox: {
+    justifyContent: "center",
+    minHeight: 50,
+    marginBottom: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.input,
+    overflow: "hidden",
   },
-  alertsCount: {
-    fontSize: 14,
-    color: '#666',
+  picker: { height: 50, color: COLORS.text },
+  priceRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
   },
-  alertItem: {
-    backgroundColor: '#fff',
-    borderRadius: 8,
-    padding: 16,
-    marginBottom: 8,
-    marginHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    elevation: 1,
-  },
-  alertInfo: {
+  label: { fontSize: 12, fontWeight: "600", color: COLORS.muted, marginBottom: 8 },
+  labelSpaced: { marginTop: 16 },
+  currentPrice: { fontSize: 14, fontWeight: "700", color: COLORS.teal, marginBottom: 8 },
+  segment: { flexDirection: "row" },
+  segmentButton: {
     flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
   },
-  alertHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 4,
+  segmentGap: { marginRight: 8 },
+  segmentActive: { backgroundColor: COLORS.accent, borderColor: COLORS.accent },
+  segmentText: { fontSize: 14, fontWeight: "600", color: COLORS.muted, marginLeft: 6 },
+  segmentTextActive: { color: COLORS.ink },
+  priceInput: {
+    height: 52,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.input,
+    fontSize: 18,
+    fontWeight: "600",
+    color: COLORS.text,
   },
-  alertCoin: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#333',
+  submitButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    height: 52,
+    marginTop: 16,
+    borderRadius: 14,
+    backgroundColor: COLORS.accent,
   },
-  alertTime: {
-    fontSize: 12,
-    color: '#888',
+  submitDisabled: { opacity: 0.5 },
+  submitText: { fontSize: 15, fontWeight: "600", color: COLORS.ink, marginLeft: 8 },
+  errorCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: PAGE_PADDING,
+    marginBottom: 16,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: COLORS.sellTint,
+    borderWidth: 1,
+    borderColor: COLORS.sell,
   },
-  alertDetails: {
-    fontSize: 14,
-    color: '#666',
+  errorText: { flex: 1, marginLeft: 8, fontSize: 13, color: COLORS.sell },
+  alertsHeader: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    marginHorizontal: PAGE_PADDING,
+    marginBottom: 12,
   },
-  deleteButton: {
-    marginLeft: 12,
-    padding: 4,
+  alertsTitle: { fontSize: 18, fontWeight: "600", color: COLORS.text },
+  alertsCount: { fontSize: 12, color: COLORS.muted },
+  alertItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: PAGE_PADDING,
+    marginBottom: 12,
+    padding: 14,
+    borderRadius: 22,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOW,
   },
+  alertIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
+    backgroundColor: COLORS.input,
+  },
+  alertInfo: { flex: 1 },
+  alertCoin: { fontSize: 15, fontWeight: "600", color: COLORS.text },
+  alertDetails: { fontSize: 13, color: COLORS.muted, marginTop: 2 },
+  alertTime: { fontSize: 11, color: COLORS.subtle, marginTop: 2 },
+  deleteButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   emptyAlerts: {
-    backgroundColor: '#fff',
-    borderRadius: 8,
+    alignItems: "center",
+    marginHorizontal: PAGE_PADDING,
     padding: 24,
-    marginHorizontal: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 1,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    borderColor: "rgba(15, 23, 42, 0.2)",
   },
-  emptyText: {
-    fontSize: 16,
-    color: '#666',
-    marginTop: 8,
-    marginBottom: 4,
-  },
-  emptySubtext: {
-    fontSize: 14,
-    color: '#999',
-  },
+  emptyTitle: { fontSize: 15, fontWeight: "600", color: COLORS.text, marginTop: 8 },
+  emptyHint: { fontSize: 13, color: COLORS.muted, marginTop: 4 },
 });
 
 export default PriceAlertScreen;

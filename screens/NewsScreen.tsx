@@ -4,47 +4,26 @@ import {
   Text,
   Image,
   FlatList,
-  ActivityIndicator,
   StyleSheet,
   TouchableOpacity,
   Animated,
-  Dimensions,
 } from "react-native";
-import axios from "axios";
+import { Ionicons } from "@expo/vector-icons";
+import HomeStyleHeader from "@/components/HomeStyleHeader";
+import LoadingView from "@/components/LoadingView";
+import ErrorView from "@/components/ErrorView";
+import { COLORS, PAGE_PADDING, SHADOW } from "@/constants/ui";
 import { useNavigation } from "@react-navigation/native";
 import { StackNavigationProp } from "@react-navigation/stack";
-import { RootStackParamList } from "../types";
-import Icon from "react-native-vector-icons/FontAwesome";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { NewsItem, RootStackParamList } from "../types";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import LottieView from "lottie-react-native"; // Import Lottie
-
-type NewsItem = {
-  id: string;
-  guid: string;
-  published_on: number;
-  imageurl: string;
-  title: string;
-  url: string;
-  body: string;
-  tags: string;
-  lang: string;
-  upvotes: number;
-  downvotes: number;
-  categories: string;
-  source_info: {
-    name: string;
-    img: string;
-    lang: string;
-  };
-  source: string;
-};
+import { fetchCryptoNews } from "../services/news";
 
 type NewsScreenNavigationProp = StackNavigationProp<RootStackParamList, "NewsScreen">;
 
 type Sentiment = 'positive' | 'negative' | 'neutral';
 type VotesState = { [key: string]: 'up' | 'down' };
-
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
 const POSITIVE_KEYWORDS = [
   'bullish', 'surge', 'growth', 'adopt', 'positive', 'rise', 'approve', 'gain',
@@ -85,39 +64,24 @@ const NewsScreen = () => {
   const [votes, setVotes] = useState<VotesState>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
+  const containerStyle = [
+    styles.container,
+    // The dashboard drawer already renders its own header above this tab.
+    // Only reserve the bottom system inset here to avoid repeating the top inset.
+    { paddingBottom: insets.bottom },
+  ];
   const navigation = useNavigation<NewsScreenNavigationProp>();
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
-  const fetchNews = async (page = 1, existingData: NewsItem[] = [], lastTimestamp?: number) => {
+  const fetchNews = async () => {
+    setLoading(true);
+    setError(null);
     try {
-      let url = "https://min-api.cryptocompare.com/data/v2/news/";
-      if (lastTimestamp) {
-        url += `?lTs=${lastTimestamp}`;
-      }
-
-      const response = await axios.get(url);
-      const newData = response.data.Data.map((item: any) => ({
-        ...item,
-        upvotes: parseInt(item.upvotes) || 0,
-        downvotes: parseInt(item.downvotes) || 0,
-      }));
-
-      const combinedData = [...existingData, ...newData];
-      
-      // Get timestamp of last item for pagination
-      const newLastTimestamp = newData[newData.length - 1]?.published_on;
-
-      // Stop when we have 200 items or no more data
-      if (combinedData.length >= 200 || newData.length === 0) {
-        setNews(combinedData.slice(0, 200)); // Limit to 200 items
-        setLoading(false);
-      } else {
-        // Add slight delay between requests
-        await new Promise(resolve => setTimeout(resolve, 500));
-        fetchNews(page + 1, combinedData, newLastTimestamp);
-      }
+      setNews(await fetchCryptoNews());
     } catch (err) {
       setError(err instanceof Error ? err.message : "An unknown error occurred");
+    } finally {
       setLoading(false);
     }
   };
@@ -126,14 +90,17 @@ const NewsScreen = () => {
     const initializeData = async () => {
       try {
         const savedVotes = await AsyncStorage.getItem('@crypto_news_votes');
-        if (savedVotes) setVotes(JSON.parse(savedVotes));
+        if (savedVotes) {
+          const parsedVotes: unknown = JSON.parse(savedVotes);
+          if (parsedVotes && typeof parsedVotes === "object" && !Array.isArray(parsedVotes)) {
+            setVotes(parsedVotes as VotesState);
+          }
+        }
         
-        // Start fetching news
-        fetchNews();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "An unknown error occurred");
-        setLoading(false);
+        console.error('Failed to load saved news votes:', err);
       }
+      void fetchNews();
     };
 
     initializeData();
@@ -142,7 +109,7 @@ const NewsScreen = () => {
       duration: 1000,
       useNativeDriver: true,
     }).start();
-  }, []);
+  }, [fadeAnim]);
 
   const handleVote = async (id: string, type: 'up' | 'down') => {
     if (votes[id]) return; // Prevent multiple votes
@@ -192,10 +159,10 @@ const NewsScreen = () => {
               onPress={() => handleVote(item.id, 'up')}
               disabled={hasVoted}
             >
-              <Icon
-                name="thumbs-up"
+              <Ionicons
+                name={userVote === "up" ? "thumbs-up" : "thumbs-up-outline"}
                 size={16}
-                color={userVote === 'up' ? "#4CAF50" : "#999"}
+                color={userVote === "up" ? "#4CAF50" : "#999"}
               />
               <Text style={[
                 styles.voteCount,
@@ -210,10 +177,10 @@ const NewsScreen = () => {
               onPress={() => handleVote(item.id, 'down')}
               disabled={hasVoted}
             >
-              <Icon
-                name="thumbs-down"
+              <Ionicons
+                name={userVote === "down" ? "thumbs-down" : "thumbs-down-outline"}
                 size={16}
-                color={userVote === 'down' ? "#F44336" : "#999"}
+                color={userVote === "down" ? "#F44336" : "#999"}
               />
               <Text style={[
                 styles.voteCount,
@@ -251,50 +218,29 @@ const NewsScreen = () => {
       </TouchableOpacity>
     );
   };
- if (loading) {
+  if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <LottieView
-          source={require('../assets/lottie/progress.json')}
-          autoPlay
-          loop
-          style={styles.loadingAnimation}
-        />
-        
+      <View style={containerStyle}>
+        <HomeStyleHeader title="Crypto News" subtitle="Community-powered sentiment analysis" />
+        <LoadingView />
       </View>
     );
   }
   if (error) {
     return (
-      <View style={styles.center}>
-           <LottieView
-            source={require("../assets/lottie/error.json")} // Path to your Lottie JSON file
-            autoPlay // Automatically play the animation
-            loop // Loop the animation
-            style={styles.lottieAnimation} // Style for the animation
-          />
-        <Text style={styles.error}>{error}</Text>
+      <View style={containerStyle}>
+        <HomeStyleHeader title="Crypto News" subtitle="Community-powered sentiment analysis" />
+        <ErrorView message={error} onRetry={() => void fetchNews()} />
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
-      {/* Header with Lottie Animation */}
-      <View style={styles.header}>
-        <View style={styles.headerRow}>
-          <LottieView
-            source={require("../assets/lottie/niw.json")} // Path to your Lottie JSON file
-            autoPlay // Automatically play the animation
-            loop // Loop the animation
-            style={styles.lottieAnimation} // Style for the animation
-          />
-          <View style={styles.headerTextContainer}>
-            <Text style={styles.headerTitle}>Crypto News</Text>
-            <Text style={styles.headerSubtitle}>Community-powered sentiment analysis</Text>
-          </View>
-        </View>
-      </View>
+    <View style={containerStyle}>
+      <HomeStyleHeader
+        title="Crypto News"
+        subtitle="Community-powered sentiment analysis"
+      />
 
       <Animated.View style={{ opacity: fadeAnim, flex: 1 }}>
         <FlatList
@@ -319,66 +265,15 @@ const NewsScreen = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#f5f5f5",
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#f5f5f5',
-  },
-  loadingAnimation: {
-    width: 150,
-    height: 150,
-  },
-  header: {
-    backgroundColor: "#03A9F4",
-    paddingVertical: 20,
-    paddingHorizontal: 16,
-    borderBottomLeftRadius: 20,
-    borderBottomRightRadius: 20,
-    marginBottom: 16,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 5,
-  },
-  headerRow: {
-    flexDirection: "row", // Align animation and title horizontally
-    alignItems: "center", // Center items vertically
-  },
-  lottieAnimation: {
-    width: 60, // Adjust size as needed
-    height: 60, // Adjust size as needed
-    marginRight: 10, // Add spacing between animation and title
-  },
-  headerTextContainer: {
-    flexDirection: "column", // Stack title and subtitle vertically
-  },
-  headerTitle: {
-    fontSize: 24,
-    fontWeight: "700",
-    color: "white",
-    fontFamily: "Helvetica Neue",
-    marginBottom: 4,
-  },
-  headerSubtitle: {
-    fontSize: 14,
-    color: "rgba(255,255,255,0.9)",
-    fontFamily: "Helvetica Neue",
+    backgroundColor: COLORS.background,
   },
   card: {
     flexDirection: "row",
     marginBottom: 16,
-    backgroundColor: "#fff",
+    backgroundColor: COLORS.surface,
     borderRadius: 12,
     padding: 16,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-    elevation: 3,
+    ...SHADOW,
     position: 'relative',
   },
   circularImage: {
@@ -440,12 +335,24 @@ const styles = StyleSheet.create({
     fontSize: 16,
     textAlign: "center",
   },
+  retryButton: {
+    marginTop: 16,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+    backgroundColor: "#03A9F4",
+  },
+  retryButtonText: {
+    color: "#fff",
+    fontSize: 14,
+    fontWeight: "600",
+  },
   noResults: {
     color: "#666",
     fontSize: 16,
   },
   listContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: PAGE_PADDING,
     paddingBottom: 20,
   },
   sentimentContainer: {

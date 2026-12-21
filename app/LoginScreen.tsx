@@ -12,6 +12,13 @@ import {
 import { FontAwesome } from '@expo/vector-icons';
 import { useRouter } from "expo-router";
 import LottieView from "lottie-react-native";
+import {
+    sendEmailVerification,
+    sendPasswordResetEmail,
+    signInWithEmailAndPassword,
+    signOut,
+} from "firebase/auth";
+import { auth } from "@/services/firebase";
 
 const Login = () => {
     const router = useRouter();
@@ -38,30 +45,39 @@ const Login = () => {
 
         setIsLoading(true);
         try {
-            const response = await fetch("http://192.168.43.28:3000/login", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({ email, password }),
-            });
-
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.message || "Login failed");
+            const credential = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+            if (!credential.user.emailVerified) {
+                await sendEmailVerification(credential.user);
+                await signOut(auth);
+                throw new Error("Please verify your email using the link we sent. A new verification email has been sent.");
+            }
 
             setAlertMessage("Login successful!");
             setAlertVisible(true);
-            router.push("./dashboard");
-        } catch (error: any) {
-            setAlertMessage(error.message || "An error occurred during login");
+            router.replace("/dashboard");
+        } catch (error: unknown) {
+            setAlertMessage(error instanceof Error ? error.message : "An error occurred during login");
             setAlertVisible(true);
         } finally {
             setIsLoading(false);
         }
     };
 
-    const handleForgotPassword = () => {
-        router.push("./ForgotPasswordScreen");
+    const handleForgotPassword = async () => {
+        const normalizedEmail = email.trim().toLowerCase();
+        if (!validateEmail(normalizedEmail)) {
+            setAlertMessage("Enter a valid email address first to reset your password.");
+            setAlertVisible(true);
+            return;
+        }
+
+        try {
+            await sendPasswordResetEmail(auth, normalizedEmail);
+            setAlertMessage("Password reset instructions have been sent to your email.");
+        } catch (error: unknown) {
+            setAlertMessage(error instanceof Error ? error.message : "Could not send password reset email.");
+        }
+        setAlertVisible(true);
     };
 
     const handleSocialLogin = () => {

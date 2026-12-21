@@ -1,6 +1,8 @@
 import { useRouter } from "expo-router";
 import LottieView from "lottie-react-native";
-import React, { useEffect, useState, useRef } from "react";
+import { onAuthStateChanged } from "firebase/auth";
+import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { auth } from "@/services/firebase";
 import {
   View,
   Text,
@@ -22,21 +24,36 @@ export default function SplashScreen() {
   const wordAnim = useRef(new Animated.Value(1)).current;
   const [currentWordIndex, setCurrentWordIndex] = useState(0);
   const [showButton, setShowButton] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const routeAfterSplashRef = useRef<"/dashboard" | "/LoginScreen" | null>(null);
 
   const words = ["Market","Analyze", "Track", "Insight", "Update", "News"];
   const colors = ["#C70039","#FFD700", "#00E5FF", "#00FF88", "#FF6F00", "#FF3D00"];
 
-  const particleCount = 40;
-  const particles = Array.from({ length: particleCount }).map((_, i) => ({
-    id: i,
-    anim: new Animated.Value(0),
-    x: Math.random() * width,
-    y: Math.random() * height,
-    size: Math.random() * 4 + 2,
-  }));
+  const particles = useMemo(
+    () =>
+      Array.from({ length: 40 }, (_, id) => ({
+        id,
+        anim: new Animated.Value(0),
+        x: Math.random() * width,
+        y: Math.random() * height,
+        size: Math.random() * 4 + 2,
+      })),
+    []
+  );
 
   useEffect(() => {
-    Animated.parallel([
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setIsLoggedIn(Boolean(user));
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+    const animations = Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
         duration: 1000,
@@ -47,7 +64,10 @@ export default function SplashScreen() {
         friction: 5,
         useNativeDriver: true,
       }),
-    ]).start(() => {
+    ]);
+
+    animations.start(({ finished }) => {
+      if (!finished || !isMounted) return;
       Animated.spring(buttonAnim, {
         toValue: 1,
         friction: 5,
@@ -91,10 +111,21 @@ export default function SplashScreen() {
       ).start();
     });
 
-    return () => clearInterval(wordInterval);
-  }, []);
+    return () => {
+      isMounted = false;
+      animations.stop();
+      clearInterval(wordInterval);
+      particles.forEach((particle) => particle.anim.stopAnimation());
+      fadeAnim.stopAnimation();
+      buttonAnim.stopAnimation();
+      scaleAnim.stopAnimation();
+      wordAnim.stopAnimation();
+    };
+  }, [buttonAnim, fadeAnim, particles, scaleAnim, wordAnim]);
 
-  const handleGetStarted = () => {
+  const handleGetStarted = useCallback(() => {
+    if (!authReady) return;
+    routeAfterSplashRef.current = isLoggedIn ? "/dashboard" : "/LoginScreen";
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 0,
@@ -106,8 +137,12 @@ export default function SplashScreen() {
         speed: 12,
         useNativeDriver: true,
       }),
-    ]).start(() => router.navigate("/app"));
-  };
+    ]).start(({ finished }) => {
+      if (finished && routeAfterSplashRef.current) {
+        router.replace(routeAfterSplashRef.current);
+      }
+    });
+  }, [authReady, buttonAnim, fadeAnim, isLoggedIn, router]);
 
   return (
     <View style={styles.container}>
@@ -153,7 +188,7 @@ export default function SplashScreen() {
           style={{
             width: width * 0.9,
             height: height * 0.33,
-            marginBottom:22,
+            marginBottom: 22,
           }}
         />
 
@@ -218,6 +253,7 @@ export default function SplashScreen() {
           >
             <TouchableOpacity
               onPress={handleGetStarted}
+              disabled={!authReady}
               style={styles.button}
               activeOpacity={0.9}
             >
@@ -252,6 +288,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     padding: 10,
     width: "100%",
+  },
+  logoImage: {
+    width: width * 0.55,
+    height: width * 0.55,
+    marginBottom: 16,
+    resizeMode: "contain",
   },
   particle: {
     position: "absolute",

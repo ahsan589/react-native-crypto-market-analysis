@@ -9,6 +9,10 @@ npm-debug.*
 *.mobileprovision
 *.orig.*
 web-build/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
 
 # macOS
 .DS_Store
@@ -18,3 +22,20 @@ web-build/
 
 expo-env.d.ts
 # @end expo-cli
+# Local caches, native build outputs, and diagnostic files
+.appdata/
+.localappdata/
+.npm-cache/
+.tmp/
+dist-*/
+hs_err_pid*.log
+replay_pid*.log
+eas_build_log.txt
+export_log*.txt
+npm-recovery-log.txt
+tsc_out.txt
+android/app/debug.keystore
+*.keystore
+AGENTS.md
+.vscode/
+android/build_output.txt

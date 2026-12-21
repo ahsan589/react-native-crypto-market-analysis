@@ -9,20 +9,18 @@ import {
   Linking,
   Dimensions,
 } from "react-native";
-import { RouteProp } from "@react-navigation/native";
-import { RootStackParamList } from "../app/app";
-import { Ionicons, MaterialIcons } from "@expo/vector-icons";
+import { RouteProp, useRoute } from "@react-navigation/native";
+import { RootStackParamList } from "@/types/navigation";
+import { Ionicons } from "@expo/vector-icons";
 import { NewsItem } from "../types/index";
-import Icon from "react-native-vector-icons/FontAwesome";
-import { useTheme } from "@react-navigation/native";
 type NewsDetailRouteProp = RouteProp<RootStackParamList, "NewsDetail">;
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
-const NewsDetailScreen = ({ route }: { route: NewsDetailRouteProp }) => {
+const NewsDetailScreen = () => {
+  const route = useRoute<NewsDetailRouteProp>();
   const { item }: { item: NewsItem } = route.params;
   const [expanded, setExpanded] = useState(false); // Toggle for full text
- const { colors } = useTheme();
   // Convert categories and tags from strings to arrays
   const categories = item.categories ? item.categories.split("|") : [];
   const tags = item.tags ? item.tags.split("|") : [];

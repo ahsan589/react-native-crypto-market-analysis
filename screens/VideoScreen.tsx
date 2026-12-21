@@ -1,25 +1,25 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   FlatList,
-  SafeAreaView,
   Image,
   ActivityIndicator,
   Animated,
-  Dimensions,
-} from 'react-native';
-import { WebView } from 'react-native-webview';
-import Icon from 'react-native-vector-icons/MaterialIcons';
-import { StackNavigationProp } from '@react-navigation/stack';
-import { RootStackParamList } from '@/types';
-import LottieView from 'lottie-react-native';
+} from "react-native";
+import { WebView } from "react-native-webview";
+import { Ionicons } from "@expo/vector-icons";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { StackNavigationProp } from "@react-navigation/stack";
+import { RootStackParamList } from "@/types";
+import HomeStyleHeader from "@/components/HomeStyleHeader";
+import LoadingView from "@/components/LoadingView";
+import ErrorView from "@/components/ErrorView";
+import { COLORS, PAGE_PADDING, SHADOW } from "@/constants/ui";
 
-// Removed LinearGradient import
-
-type VideoScreenNavigationProp = StackNavigationProp<RootStackParamList, 'VideoScreen'>;
+type VideoScreenNavigationProp = StackNavigationProp<RootStackParamList, "VideoScreen">;
 
 interface VideoItem {
   id: string;
@@ -37,7 +37,18 @@ interface VideoScreenProps {
   navigation: VideoScreenNavigationProp;
 }
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const injectedJavaScript = `
+  (function() {
+    var video = document.querySelector('video');
+    if (video) {
+      video.addEventListener('timeupdate', function() {
+        var progress = (video.currentTime / video.duration) * 100;
+        window.ReactNativeWebView.postMessage(JSON.stringify({ progress: progress }));
+      });
+    }
+  })();
+  true;
+`;
 
 const VideoScreen: React.FC<VideoScreenProps> = ({ navigation }) => {
   const [selectedVideo, setSelectedVideo] = useState<VideoItem | null>(null);
@@ -45,167 +56,135 @@ const VideoScreen: React.FC<VideoScreenProps> = ({ navigation }) => {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const fadeAnim = useRef(new Animated.Value(0)).current;
-  const animationRefs = useRef<{ [key: string]: LottieView | null }>({}).current;
+
+  const fetchVideos = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch("https://raw.githubusercontent.com/ahsan589/crypto_video/main/videos.json");
+      if (!response.ok) {
+        throw new Error("Failed to fetch videos");
+      }
+      const data = await response.json();
+      setVideos(data);
+      setSelectedVideo(data[0]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "An unknown error occurred");
+    } finally {
+      setLoading(false);
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 600,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [fadeAnim]);
 
   useEffect(() => {
-    const fetchVideos = async () => {
-      try {
-        const response = await fetch('https://raw.githubusercontent.com/ahsan589/crypto_video/main/videos.json');
-        if (!response.ok) {
-          throw new Error('Failed to fetch videos');
-        }
-        const data = await response.json();
-        setVideos(data);
-        setSelectedVideo(data[0]);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'An unknown error occurred');
-      } finally {
-        setLoading(false);
-        Animated.timing(fadeAnim, {
-          toValue: 1,
-          duration: 800,
-          useNativeDriver: true,
-        }).start();
-      }
-    };
-
     fetchVideos();
-  }, []);
+  }, [fetchVideos]);
 
+  // Whole-number progress only, so the list isn't re-rendered several times a second
   const updateProgress = (id: string, progress: number) => {
-    setVideos(prevVideos =>
-      prevVideos.map(video => {
-        if (video.id === id) {
-          if (progress >= 100 && animationRefs[id]) {
-            animationRefs[id]?.play(30, 120);
-          }
-          return { ...video, progress: Math.min(100, Math.max(0, progress)) };
-        }
-        return video;
-      })
+    if (!Number.isFinite(progress)) return;
+    const next = Math.min(100, Math.max(0, Math.floor(progress)));
+    setVideos((prevVideos) =>
+      prevVideos.some((video) => video.id === id && video.progress !== next)
+        ? prevVideos.map((video) => (video.id === id ? { ...video, progress: next } : video))
+        : prevVideos
     );
   };
 
-  const injectedJavaScript = `
-    (function() {
-      var video = document.querySelector('video');
-      if (video) {
-        video.addEventListener('timeupdate', function() {
-          var progress = (video.currentTime / video.duration) * 100;
-          window.ReactNativeWebView.postMessage(JSON.stringify({ progress: progress }));
-        });
-      }
-    })();
-    true;
-  `;
-
-  const renderVideoItem = ({ item }: { item: VideoItem }) => (
-    <TouchableOpacity
-      style={[styles.videoItem, item.id === selectedVideo?.id && styles.selectedItem]}
-      onPress={() => setSelectedVideo(item)}
-      activeOpacity={0.7}
-    >
-      <View style={styles.thumbnailContainer}>
-        <Image source={{ uri: item.thumbnailUrl }} style={styles.thumbnail} />
-        <View style={styles.thumbnailOverlay} />
-        <Text style={styles.durationBadge}>{item.duration}</Text>
-        <View style={styles.progressAnimationContainer}>
+  const renderVideoItem = ({ item }: { item: VideoItem }) => {
+    const selected = item.id === selectedVideo?.id;
+    return (
+      <TouchableOpacity
+        style={[styles.videoItem, selected && styles.videoItemSelected]}
+        onPress={() => setSelectedVideo(item)}
+        accessibilityRole="button"
+        accessibilityLabel={`Play ${item.title}`}
+        activeOpacity={0.9}
+      >
+        <View style={styles.thumbnailWrap}>
+          <Image source={{ uri: item.thumbnailUrl }} style={styles.thumbnail} />
+          <Text style={styles.durationBadge}>{item.duration}</Text>
+          {item.progress > 0 && (
+            <View style={styles.progressTrack}>
+              <View style={[styles.progressFill, { width: `${item.progress}%` }]} />
+            </View>
+          )}
         </View>
-      </View>
 
-      <View style={styles.videoDetails}>
-        <Text style={styles.videoTitle} numberOfLines={1}>{item.title}</Text>
-        <View style={styles.videoMeta}>
-          <Text style={styles.metaText} numberOfLines={2}>{item.description}</Text>
-          <Text style={styles.metaText}>•</Text>
-          <Text style={styles.metaText}>{item.date}</Text>
+        <View style={styles.videoDetails}>
+          <Text style={styles.videoTitle} numberOfLines={2}>
+            {item.title}
+          </Text>
+          <Text style={styles.metaText} numberOfLines={1}>
+            {item.date}
+          </Text>
+          <Text style={styles.metaText} numberOfLines={1}>
+            {item.description}
+          </Text>
         </View>
-      </View>
 
-      {item.id === selectedVideo?.id && (
-        <View style={styles.selectedIndicator}>
-          <Icon name="play-circle-filled" size={24} color="#03A9F4" />
-        </View>
-      )}
-    </TouchableOpacity>
-  );
+        {selected && <Ionicons name="play-circle" size={24} color={COLORS.violet} />}
+      </TouchableOpacity>
+    );
+  };
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <LottieView
-          source={require('../assets/lottie/progress.json')}
-          autoPlay
-          loop
-          style={styles.loadingAnimation}
-        />
-      
-      </View>
+      <SafeAreaView edges={["left", "right", "bottom"]} style={styles.safeArea}>
+        <HomeStyleHeader title="Crypto Academy" subtitle="Master blockchain technology" />
+        <LoadingView />
+      </SafeAreaView>
     );
   }
-
   if (error) {
     return (
-      <View style={styles.errorContainer}>
-        <LottieView
-          source={require('../assets/lottie/error.json')}
-          autoPlay
-          loop
-          style={styles.errorAnimation}
-        />
-        <Text style={styles.errorText}>Oops! {error}</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={() => setLoading(true)}>
-          <Text style={styles.retryButtonText}>Try Again</Text>
-        </TouchableOpacity>
-      </View>
+      <SafeAreaView edges={["left", "right", "bottom"]} style={styles.safeArea}>
+        <HomeStyleHeader title="Crypto Academy" subtitle="Master blockchain technology" />
+        <ErrorView message={`Oops! ${error}`} onRetry={fetchVideos} />
+      </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["left", "right", "bottom"]} style={styles.safeArea}>
       <Animated.View style={[styles.container, { opacity: fadeAnim }]}>
-        <View style={styles.header}>
-          <View style={styles.headerContent}>
-            <LottieView
-              source={require('../assets/lottie/lon.json')}
-              autoPlay
-              loop
-              style={styles.lottieAnimation}
-            />
-            <View style={styles.headerTextContainer}>
-              <Text style={styles.headerTitle}>Crypto Academy</Text>
-              <Text style={styles.headerSubtitle}>Master blockchain technology</Text>
-            </View>
-          </View>
-        </View>
+        <HomeStyleHeader
+          title="Crypto Academy"
+          subtitle="Master blockchain technology"
+        />
 
         {selectedVideo && (
-          <View style={styles.videoPlayerContainer}>
+          <View style={styles.player}>
             <WebView
-              javaScriptEnabled={true}
-              domStorageEnabled={true}
+              javaScriptEnabled
+              domStorageEnabled
               source={{ uri: selectedVideo.videoUrl }}
               style={styles.webView}
-              allowsFullscreenVideo={true}
-              startInLoadingState={true}
+              allowsFullscreenVideo
+              startInLoadingState
               injectedJavaScript={injectedJavaScript}
               onMessage={(event) => {
-                const { progress } = JSON.parse(event.nativeEvent.data);
-                updateProgress(selectedVideo.id, progress);
+                try {
+                  const { progress } = JSON.parse(event.nativeEvent.data);
+                  updateProgress(selectedVideo.id, progress);
+                } catch (e) {
+                  // ignore messages that aren't progress updates
+                }
               }}
               renderLoading={() => (
-                <View style={styles.loadingPlayer}>
-                  <ActivityIndicator size="large" color="#03A9F4" />
+                <View style={styles.playerLoading}>
+                  <ActivityIndicator size="large" color={COLORS.violet} />
                 </View>
               )}
             />
-            <View style={styles.playerOverlay} />
           </View>
         )}
 
-        <View style={styles.listHeader}>
-          <Text style={styles.listTitle}>Recommended Videos</Text>
-        </View>
+        <Text style={styles.listTitle}>Recommended Videos</Text>
 
         <FlatList
           data={videos}
@@ -220,210 +199,71 @@ const VideoScreen: React.FC<VideoScreenProps> = ({ navigation }) => {
   );
 };
 
-
-
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  
-  },
-  backgroundGradient: {
-    flex: 1,
-  },
-  container: {
-    flex: 1,
-  },
-  progressAnimationContainer: {
-    position: 'absolute',
-    bottom: 4,
-    right: 4,
-    width: 40,
-    height: 40,
-  },
-  progressAnimation: {
-    width: 40,
-    height: 40,
-  },
-  header: {
-    backgroundColor: '#03A9F4',
-    paddingVertical: 20,
-    paddingHorizontal: 16,
-    borderBottomLeftRadius: 20,
-    borderBottomRightRadius: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 3,
-    elevation: 5,
-  },
-  headerContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  lottieAnimation: {
-    width: 60,
-    height: 60,
-  },
-  headerTextContainer: {
-    marginLeft: 12,
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#fff',
-  },
-  headerSubtitle: {
-    fontSize: 14,
-    color: '#f3e5f5',
-  },
-  videoPlayerContainer: {
+  safeArea: { flex: 1, backgroundColor: COLORS.background },
+  container: { flex: 1 },
+  player: {
     height: 195,
-    margin: 16,
-    borderRadius: 12,
-    overflow: 'hidden',
+    marginHorizontal: PAGE_PADDING,
+    borderRadius: 22,
+    overflow: "hidden",
+    backgroundColor: COLORS.text,
   },
-  webView: {
-    flex: 1,
-    borderRadius: 12,
-  },
-  playerOverlay: {
+  webView: { flex: 1 },
+  playerLoading: {
     ...StyleSheet.absoluteFillObject,
-    borderRadius: 12,
-  },
-  listHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginHorizontal: 16,
-    marginTop: 16,
-    marginBottom: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.input,
   },
   listTitle: {
     fontSize: 18,
-    fontWeight: 'bold',
-    color: '#333',
+    fontWeight: "600",
+    color: COLORS.text,
+    marginHorizontal: PAGE_PADDING,
+    marginTop: 20,
+    marginBottom: 12,
   },
-  seeAll: {
-    fontSize: 14,
-    color: '#03A9F4',
-  },
-  listContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 20,
-  },
+  listContent: { paddingHorizontal: PAGE_PADDING, paddingBottom: 24 },
+  separator: { height: 12 },
   videoItem: {
-    flexDirection: 'row',
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 8,
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 10,
+    borderRadius: 22,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOW,
   },
-  selectedItem: {
-    borderColor: '#03A9F4',
-    borderWidth: 1.5,
+  videoItemSelected: { borderColor: COLORS.violet, borderWidth: 1.5 },
+  thumbnailWrap: { marginRight: 12, borderRadius: 14, overflow: "hidden" },
+  thumbnail: { width: 104, height: 64, backgroundColor: COLORS.input },
+  durationBadge: {
+    position: "absolute",
+    bottom: 6,
+    right: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 6,
+    overflow: "hidden",
+    fontSize: 10,
+    fontWeight: "600",
+    color: "#FFFFFF",
+    backgroundColor: "rgba(11, 14, 26, 0.7)",
   },
-  thumbnailContainer: {
-    position: 'relative',
-    marginRight: 10,
-  },
-  thumbnail: {
-    width: 100,
-    height: 60,
-    borderRadius: 8,
-  },
-  thumbnailOverlay: {
-    position: 'absolute',
+  progressTrack: {
+    position: "absolute",
     left: 0,
     right: 0,
     bottom: 0,
-    height: 20,
-    borderBottomLeftRadius: 8,
-    borderBottomRightRadius: 8,
+    height: 3,
+    backgroundColor: "rgba(255, 255, 255, 0.5)",
   },
-  durationBadge: {
-    position: 'absolute',
-    bottom: 4,
-    right: 6,
-    fontSize: 10,
-    color: '#fff',
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    paddingHorizontal: 4,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  videoDetails: {
-    flex: 1,
-  },
-  videoTitle: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#222',
-  },
-  videoMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  metaText: {
-    fontSize: 12,
-    color: '#666',
-    marginHorizontal: 2,
-  },
-  separator: {
-    height: 12,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#fff',
-  },
-  loadingAnimation: {
-    width: 130,
-    height: 130,
-  },
-  errorContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 24,
-    backgroundColor: '#fff',
-  },
-  errorAnimation: {
-    width: 120,
-    height: 120,
-  },
-  errorText: {
-    marginTop: 16,
-    fontSize: 16,
-    color: '#d32f2f',
-    textAlign: 'center',
-  },
-  retryButton: {
-    marginTop: 20,
-    paddingVertical: 10,
-    paddingHorizontal: 24,
-    backgroundColor: '#03A9F4',
-    borderRadius: 8,
-  },
-  retryButtonText: {
-    color: '#fff',
-    fontSize: 14,
-  },
-  loadingPlayer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#f3f3f3',
-  },
-  selectedIndicator: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    padding: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.8)',
-    borderRadius: 12,
-  },
+  progressFill: { height: 3, backgroundColor: COLORS.accent },
+  videoDetails: { flex: 1, marginRight: 8 },
+  videoTitle: { fontSize: 14, fontWeight: "600", color: COLORS.text },
+  metaText: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
 });
 
 export default VideoScreen;

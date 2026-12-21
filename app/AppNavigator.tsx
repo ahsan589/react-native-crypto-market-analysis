@@ -1,15 +1,15 @@
-import React, { useContext } from "react";
+import React from "react";
 import { NavigationContainer } from "@react-navigation/native";
 import { createStackNavigator } from "@react-navigation/stack"; // Import ThemeProvider and ThemeContext
 import { DefaultTheme, DarkTheme } from "@react-navigation/native"; // Import DefaultTheme and DarkTheme
-import SocialTradingScreen from "@/screens/SocialTradingScreen ";
+import SocialTradingScreen from "@/screens/SocialTradingScreen";
 // Import screens
 
 import HomeScreen from "../screens/HomeScreen";
 import CryptoScreen from "../screens/CryptoScreen";
 import ExchangesScreen from "../screens/ExchangesScreen";
 import ProfileScreen from "../screens/ProfileScreen";
-import ExchangeDetailsScreen from "../screens/ExchangeDetailsScreen";
+import ExchangeDetailsScreen from "../screens/ExchangeDetailScreen";
 import CoinDetailedScreen from "../screens/CoinDetailedScreen";
 import Dashboard from "./dashboard";
 import WatchlistScreen from "@/screens/WatchlistScreen";
@@ -18,10 +18,10 @@ import NewsDetailScreen from "@/screens/NewsDetailScreen";
 import VideoScreen from "@/screens/VideoScreen";
 import DemiScreen from "@/screens/DemiScreen";
 import PriceAlertScreen from "@/screens/PriceAlertScreen";
-import CryptoPricePredictor from "./CryptoPricePredictor ";
+import CryptoPricePredictor from "./CryptoPricePredictor";
 import Login from "./LoginScreen";
 import SignUp from "./SignupScreen";
-import { NewsItem } from "../types";
+import { NewsItem } from "@/types";
 
 // Define custom themes
 const CustomLightTheme = {

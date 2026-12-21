@@ -1,70 +1,69 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  View,
-  Text,
-  StyleSheet,
   ActivityIndicator,
-  Image,
-  ScrollView,
-  TouchableOpacity,
-  FlatList,
-  RefreshControl,
-  Animated,
   Alert,
+  Animated,
+  Image,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from "react-native";
-import { useTheme } from "@react-navigation/native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRoute, useNavigation } from "@react-navigation/native";
-import Icon from "react-native-vector-icons/FontAwesome";
+import { Ionicons } from "@expo/vector-icons";
 import { WebView } from "react-native-webview";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import axios from "axios";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { RootStackParamList } from "@/types";
+import ErrorView from "@/components/ErrorView";
+import LoadingView from "@/components/LoadingView";
+import { COLORS, PAGE_PADDING, SHADOW, formatCompact, formatPercent, formatUsd } from "@/constants/ui";
 
-type Sentiment = 'positive' | 'negative' | 'neutral';
-type VotesState = { [key: string]: 'up' | 'down' };
+type Sentiment = "positive" | "negative" | "neutral";
+type VotesState = { [key: string]: "up" | "down" };
+
 const MAX_NEWS_ITEMS = 20;
+const MAX_NEWS_PAGES = 10;
+const MAX_WATCHLIST_COINS = 15;
+const VOTES_KEY = "@crypto_news_votes";
 
 const POSITIVE_KEYWORDS = [
-  'bullish', 'surge', 'growth', 'adopt', 'positive', 'rise', 'approve', 'gain',
-  'success', 'breakout', 'innovation', 'partnership', 'launch', 'milestone',
-  'approval', 'win', 'solution', 'advantage', 'profit', 'moon', 'rally',
-  'breakthrough', 'all-time high', 'ATH', 'soar', 'boom', 'recovery'
+  "bullish", "surge", "growth", "adopt", "positive", "rise", "approve", "gain",
+  "success", "breakout", "innovation", "partnership", "launch", "milestone",
+  "approval", "win", "solution", "advantage", "profit", "moon", "rally",
+  "breakthrough", "all-time high", "ATH", "soar", "boom", "recovery",
 ];
 
 const NEGATIVE_KEYWORDS = [
-  'bearish', 'drop', 'crash', 'scam', 'hack', 'ban', 'negative', 'loss', 'fail',
-  'warning', 'alert', 'risk', 'volatility', 'fraud', 'sell-off', 'plunge', 'dip',
-  'trouble', 'issue', 'delay', 'lawsuit', 'investigation', 'FUD', 'bankruptcy',
-  'collapse', 'correction', 'retreat', 'sink', 'decline', 'dump'
+  "bearish", "drop", "crash", "scam", "hack", "ban", "negative", "loss", "fail",
+  "warning", "alert", "risk", "volatility", "fraud", "sell-off", "plunge", "dip",
+  "trouble", "issue", "delay", "lawsuit", "investigation", "FUD", "bankruptcy",
+  "collapse", "correction", "retreat", "sink", "decline", "dump",
 ];
+
+const SENTIMENT_STYLES = {
+  positive: { bg: COLORS.buyTint, fg: COLORS.buy, label: "Positive" },
+  negative: { bg: COLORS.sellTint, fg: COLORS.sell, label: "Negative" },
+  neutral: { bg: COLORS.amberTint, fg: COLORS.amber, label: "Neutral" },
+};
 
 interface CoinDetails {
   name: string;
   symbol: string;
   market_data?: {
-    current_price: {
-      usd: number;
-      btc: number;
-    };
-    market_cap: {
-      usd: number;
-      btc: number;
-    };
-    total_volume: {
-      usd: number;
-      btc: number;
-    };
+    current_price: { usd: number; btc: number };
+    market_cap: { usd: number; btc: number };
+    total_volume: { usd: number; btc: number };
     price_change_percentage_24h?: number;
   };
-  image: {
-    large?: string;
-  };
+  image: { large?: string };
 }
 
-type RouteParams = {
-  coinId: string;
-};
+type RouteParams = { coinId: string };
 
 type NewsItem = {
   id: string;
@@ -79,210 +78,219 @@ type NewsItem = {
   upvotes: number;
   downvotes: number;
   categories: string;
-  source_info: {
-    name: string;
-    img: string;
-    lang: string;
-  };
+  source_info: { name: string; img: string; lang: string };
   source: string;
 };
 
-const MAX_WATCHLIST_COINS = 15;
 const CoinDetailedScreen: React.FC = () => {
   const route = useRoute();
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
   const { coinId } = route.params as RouteParams;
-  const { colors } = useTheme();
+
   const [coinDetails, setCoinDetails] = useState<CoinDetails | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [watchlist, setWatchlist] = useState<string[]>([]);
-  const isInWatchlist = watchlist.includes(coinId);
   const [news, setNews] = useState<NewsItem[]>([]);
-  const [newsLoading, setNewsLoading] = useState<boolean>(true);
-  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [newsLoading, setNewsLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [votes, setVotes] = useState<VotesState>({});
   const scaleAnim = useRef(new Animated.Value(1)).current;
   const isMounted = useRef(true);
+  const isInWatchlist = watchlist.includes(coinId);
+  const containerStyle = styles.screen;
 
   useEffect(() => {
-    const initializeData = async () => {
-      try {
-        const savedVotes = await AsyncStorage.getItem('@crypto_news_votes');
-        if (savedVotes) setVotes(JSON.parse(savedVotes));
-        
-        const response = await fetch(`https://api.coingecko.com/api/v3/coins/${coinId}`);
-        const data = await response.json();
-        
-        if (!data.market_data) {
-          data.market_data = {
-            current_price: { usd: 0, btc: 0 },
-            market_cap: { usd: 0, btc: 0 },
-            total_volume: { usd: 0, btc: 0 },
-            price_change_percentage_24h: 0,
-          };
-        }
-        fetchWatchlist();
-        setCoinDetails(data);
-        await fetchNews(coinId);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "An error occurred");
-      } finally {
-        setLoading(false);
-      }
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
     };
+  }, []);
 
-    initializeData();
-    return () => { isMounted.current = false; };
-  }, [coinId]);
-
-
-
-  const fetchNews = async (coinId: string, page = 1, existingData: NewsItem[] = [], lastTimestamp?: number) => {
+  // Looks through the latest headlines for ones that mention this coin (stops after a few pages)
+  const fetchNews = useCallback(async (id: string) => {
+    setNewsLoading(true);
     try {
-      const params = lastTimestamp ? { lTs: lastTimestamp } : {};
-      const response = await axios.get("https://min-api.cryptocompare.com/data/v2/news/", { params });
-      
-      const responseData = response.data as { Data: NewsItem[] };
-      const filteredNews = responseData.Data.filter((item: NewsItem) =>
-        item.title.toLowerCase().includes(coinId.toLowerCase())
-      );
+      let collected: NewsItem[] = [];
+      let lastTimestamp: number | undefined;
 
-      const combinedNews = [...existingData, ...filteredNews];
-      const newLastTimestamp = responseData.Data[responseData.Data.length - 1]?.published_on;
+      for (let page = 0; page < MAX_NEWS_PAGES; page++) {
+        const response = await axios.get("https://min-api.cryptocompare.com/data/v2/news/", {
+          params: lastTimestamp ? { lTs: lastTimestamp } : {},
+        });
+        const data: NewsItem[] = Array.isArray(response.data?.Data) ? response.data.Data : [];
+        if (data.length === 0) break;
 
-      if (combinedNews.length >= MAX_NEWS_ITEMS || !responseData.Data.length) {
-        setNews(combinedNews.slice(0, MAX_NEWS_ITEMS));
-        setNewsLoading(false);
-      } else {
-        await new Promise(resolve => setTimeout(resolve, 500));
-        fetchNews(coinId, page + 1, combinedNews, newLastTimestamp);
+        collected = [
+          ...collected,
+          ...data.filter((item) => item.title.toLowerCase().includes(id.toLowerCase())),
+        ];
+        if (collected.length >= MAX_NEWS_ITEMS) break;
+
+        lastTimestamp = data[data.length - 1].published_on;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        if (!isMounted.current) return;
       }
+
+      if (isMounted.current) setNews(collected.slice(0, MAX_NEWS_ITEMS));
     } catch (err) {
       console.error("News fetch error:", err);
-      setNewsLoading(false);
+    } finally {
+      if (isMounted.current) setNewsLoading(false);
     }
+  }, []);
+
+  const loadCoin = useCallback(async () => {
+    setError(null);
+    try {
+      const [savedVotes, savedWatchlist] = await Promise.all([
+        AsyncStorage.getItem(VOTES_KEY),
+        AsyncStorage.getItem("watchlist"),
+      ]);
+      if (savedVotes) setVotes(JSON.parse(savedVotes));
+      setWatchlist(savedWatchlist ? JSON.parse(savedWatchlist) : []);
+
+      const response = await fetch(`https://api.coingecko.com/api/v3/coins/${coinId}`);
+      const data = await response.json();
+      if (!response.ok || !data?.id) {
+        throw new Error("Could not load this coin. Please try again in a moment.");
+      }
+
+      if (!data.market_data) {
+        data.market_data = {
+          current_price: { usd: 0, btc: 0 },
+          market_cap: { usd: 0, btc: 0 },
+          total_volume: { usd: 0, btc: 0 },
+          price_change_percentage_24h: 0,
+        };
+      }
+      if (!isMounted.current) return;
+      setCoinDetails(data);
+      fetchNews(coinId);
+    } catch (err) {
+      if (isMounted.current) setError(err instanceof Error ? err.message : "An error occurred");
+    } finally {
+      if (isMounted.current) setLoading(false);
+    }
+  }, [coinId, fetchNews]);
+
+  useEffect(() => {
+    loadCoin();
+  }, [loadCoin]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadCoin();
+    if (isMounted.current) setRefreshing(false);
   };
 
-  const handleVote = async (id: string, type: 'up' | 'down') => {
+  const handleVote = async (id: string, type: "up" | "down") => {
     if (votes[id]) return;
     const newVotes = { ...votes, [id]: type };
     try {
-      await AsyncStorage.setItem('@crypto_news_votes', JSON.stringify(newVotes));
+      await AsyncStorage.setItem(VOTES_KEY, JSON.stringify(newVotes));
       setVotes(newVotes);
     } catch (e) {
-      console.error('Vote save error:', e);
+      console.error("Vote save error:", e);
     }
   };
 
   const getSentiment = (item: NewsItem): Sentiment => {
     const content = `${item.title} ${item.body}`.toLowerCase();
-    const positiveScore = POSITIVE_KEYWORDS.filter(w => content.includes(w)).length;
-    const negativeScore = NEGATIVE_KEYWORDS.filter(w => content.includes(w)).length;
+    const positiveScore = POSITIVE_KEYWORDS.filter((w) => content.includes(w)).length;
+    const negativeScore = NEGATIVE_KEYWORDS.filter((w) => content.includes(w)).length;
     const totalVotes = item.upvotes + item.downvotes;
     const voteRatio = totalVotes > 0 ? (item.upvotes - item.downvotes) / totalVotes : 0;
     const combinedScore = (positiveScore - negativeScore) * 0.7 + voteRatio * 0.3;
 
-    if (combinedScore > 0.3) return 'positive';
-    if (combinedScore < -0.3) return 'negative';
-    return 'neutral';
-  };
-
-  const fetchWatchlist = async () => {
-    try {
-      const jsonValue = await AsyncStorage.getItem("watchlist");
-      const storedWatchlist = jsonValue ? JSON.parse(jsonValue) : [];
-      setWatchlist(storedWatchlist);
-    } catch (e) {
-      console.error("Failed to fetch watchlist", e);
-      setError("Failed to load watchlist.");
-    }
+    if (combinedScore > 0.3) return "positive";
+    if (combinedScore < -0.3) return "negative";
+    return "neutral";
   };
 
   const toggleWatchlist = async () => {
     try {
       let updatedWatchlist: string[];
       if (isInWatchlist) {
-        updatedWatchlist = watchlist.filter((id) => id !== coinId); // Remove coin
+        updatedWatchlist = watchlist.filter((id) => id !== coinId);
       } else {
         if (watchlist.length >= MAX_WATCHLIST_COINS) {
           Alert.alert("Limit Reached", "You can only add up to 15 coins to your watchlist.");
           return;
         }
-        updatedWatchlist = [...watchlist, coinId]; // Add coin
+        updatedWatchlist = [...watchlist, coinId];
       }
 
-      // Update AsyncStorage
       await AsyncStorage.setItem("watchlist", JSON.stringify(updatedWatchlist));
-      setWatchlist(updatedWatchlist); // Update state
+      setWatchlist(updatedWatchlist);
 
-      // Animation
       Animated.sequence([
-        Animated.timing(scaleAnim, { toValue: 1.2, duration: 100, useNativeDriver: true }),
+        Animated.timing(scaleAnim, { toValue: 1.05, duration: 100, useNativeDriver: true }),
         Animated.timing(scaleAnim, { toValue: 1, duration: 100, useNativeDriver: true }),
       ]).start();
     } catch (e) {
       console.error("Failed to update watchlist", e);
-      setError("Failed to update watchlist. Please try again.");
+      Alert.alert("Watchlist", "Failed to update watchlist. Please try again.");
     }
   };
- 
 
-  const renderNewsItem = ({ item }: { item: NewsItem }) => {
+  const renderNewsItem = (item: NewsItem) => {
     const userVote = votes[item.id];
     const hasVoted = !!userVote;
-    const displayedUpvotes = item.upvotes + (userVote === 'up' ? 1 : 0);
-    const displayedDownvotes = item.downvotes + (userVote === 'down' ? 1 : 0);
+    const displayedUpvotes = item.upvotes + (userVote === "up" ? 1 : 0);
+    const displayedDownvotes = item.downvotes + (userVote === "down" ? 1 : 0);
     const sentiment = getSentiment({ ...item, upvotes: displayedUpvotes, downvotes: displayedDownvotes });
+    const tone = SENTIMENT_STYLES[sentiment];
 
     return (
       <TouchableOpacity
+        key={item.id}
         style={styles.newsCard}
         onPress={() => navigation.navigate("NewsDetail", { item })}
+        accessibilityRole="button"
+        activeOpacity={0.9}
       >
-        <View style={styles.sentimentContainer}>
-          <View style={[
-            styles.sentimentDot,
-            sentiment === 'positive' && styles.positiveDot,
-            sentiment === 'negative' && styles.negativeDot,
-            sentiment === 'neutral' && styles.neutralDot,
-          ]} />
-          <Text style={styles.sentimentText}>{sentiment?.toUpperCase()}</Text>
-        </View>
-
         <Image source={{ uri: item.imageurl }} style={styles.newsImage} />
-        
-        <View style={styles.newsTextContainer}>
-          <Text style={styles.newsTitle} numberOfLines={2}>{item.title}</Text>
+        <View style={styles.newsText}>
+          <View style={[styles.sentimentPill, { backgroundColor: tone.bg }]}>
+            <View style={[styles.sentimentDot, { backgroundColor: tone.fg }]} />
+            <Text style={[styles.sentimentText, { color: tone.fg }]}>{tone.label}</Text>
+          </View>
+          <Text style={styles.newsTitle} numberOfLines={2}>
+            {item.title}
+          </Text>
           <Text style={styles.newsSource}>{item.source_info.name}</Text>
-          
-          <View style={styles.newsMetricsContainer}>
+
+          <View style={styles.voteRow}>
             <TouchableOpacity
               style={styles.voteButton}
-              onPress={() => handleVote(item.id, 'up')}
+              onPress={() => handleVote(item.id, "up")}
               disabled={hasVoted}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityLabel="Upvote"
             >
-              <Icon
-                name="thumbs-up"
-                size={14}
-                color={userVote === 'up' ? "#4CAF50" : "#999"}
+              <Ionicons
+                name={userVote === "up" ? "thumbs-up" : "thumbs-up-outline"}
+                size={16}
+                color={userVote === "up" ? COLORS.buy : COLORS.subtle}
               />
-              <Text style={[styles.newsUpvotes, { color: userVote === 'up' ? "#4CAF50" : "#999" }]}>
+              <Text style={[styles.voteCount, userVote === "up" && { color: COLORS.buy }]}>
                 {displayedUpvotes}
               </Text>
             </TouchableOpacity>
-
             <TouchableOpacity
               style={styles.voteButton}
-              onPress={() => handleVote(item.id, 'down')}
+              onPress={() => handleVote(item.id, "down")}
               disabled={hasVoted}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityLabel="Downvote"
             >
-              <Icon
-                name="thumbs-down"
-                size={14}
-                color={userVote === 'down' ? "#F44336" : "#999"}
+              <Ionicons
+                name={userVote === "down" ? "thumbs-down" : "thumbs-down-outline"}
+                size={16}
+                color={userVote === "down" ? COLORS.sell : COLORS.subtle}
               />
-              <Text style={[styles.newsDownvotes, { color: userVote === 'down' ? "#F44336" : "#999" }]}>
+              <Text style={[styles.voteCount, userVote === "down" && { color: COLORS.sell }]}>
                 {displayedDownvotes}
               </Text>
             </TouchableOpacity>
@@ -292,302 +300,202 @@ const CoinDetailedScreen: React.FC = () => {
     );
   };
 
-
-  if (!coinDetails) {
-    return (
-      <View style={styles.container}>
-        <ActivityIndicator size="large" color="#007BFF" />
-      </View>
-    );
+  if (loading) return <LoadingView />;
+  if (error || !coinDetails) {
+    return <ErrorView message={error ?? "Coin details not available."} onRetry={loadCoin} />;
   }
 
-  const priceChangeColor = coinDetails.market_data?.price_change_percentage_24h ?? 0 >= 0 ? "red" : "green";
-  const priceChangeIcon = coinDetails.market_data?.price_change_percentage_24h ?? 0 >= 0 ? "arrow-up" : "arrow-down";
-  const chartUrl = `https://s.tradingview.com/widgetembed/?symbol=${coinDetails.symbol}USD&interval=1D&hidesidetoolbar=1&theme=Light`;
+  const marketData = coinDetails.market_data;
+  const change = marketData?.price_change_percentage_24h ?? 0;
+  const isUp = change >= 0;
+  const chartUrl = `https://s.tradingview.com/widgetembed/?symbol=${coinDetails.symbol.toUpperCase()}USD&interval=1D&hidesidetoolbar=1&theme=Light`;
 
   return (
-    <ScrollView
-      style={styles.container}
-      refreshControl={<RefreshControl refreshing={refreshing} />}
+    <SafeAreaView edges={["left", "right", "bottom"]} style={containerStyle}>
+      <ScrollView
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
     >
       <View style={styles.header}>
         <Image source={{ uri: coinDetails.image?.large }} style={styles.coinImage} />
         <View style={styles.headerText}>
-          <Text style={styles.title}>{coinDetails?.name}</Text>
-          <Text style={styles.subtitle}>{coinDetails?.symbol}</Text>
+          <Text style={styles.title}>{coinDetails.name}</Text>
+          <Text style={styles.subtitle}>{coinDetails.symbol.toUpperCase()}</Text>
         </View>
       </View>
 
-      <View style={styles.statsContainer}>
-        <View style={styles.statItem}>
-          <Text style={[styles.statValue, { color: colors.primary }]}>
-            ${coinDetails?.market_data?.current_price?.usd?.toFixed(6)}
-          </Text>
-          <Text style={styles.statLabel}>Current Price</Text>
+      <View style={styles.card}>
+        <View style={styles.priceRow}>
+          <View>
+            <Text style={styles.label}>Current price</Text>
+            <Text style={styles.price}>{formatUsd(marketData?.current_price?.usd ?? 0)}</Text>
+          </View>
+          {marketData?.price_change_percentage_24h !== undefined && (
+            <View style={[styles.changePill, { backgroundColor: isUp ? COLORS.buyTint : COLORS.sellTint }]}>
+              <Ionicons
+                name={isUp ? "arrow-up" : "arrow-down"}
+                size={12}
+                color={isUp ? COLORS.buy : COLORS.sell}
+              />
+              <Text style={[styles.changeText, { color: isUp ? COLORS.buy : COLORS.sell }]}>
+                {formatPercent(change)}
+              </Text>
+            </View>
+          )}
         </View>
-        <View style={styles.statItem}>
-          <Text style={[styles.statValue, { color: colors.primary }]}>
-            {coinDetails.market_data?.market_cap?.btc}
-          </Text>
-          <Text style={styles.statLabel}>MCap (BTC)</Text>
-        </View>
-        <View style={styles.statItem}>
-          <Text style={[styles.statValue, { color: colors.primary }]}>
-            {coinDetails.market_data?.total_volume.btc} BTC
-          </Text>
-          <Text style={styles.statLabel}>24h Volume</Text>
+        <View style={styles.statsRow}>
+          <View style={styles.stat}>
+            <Text style={styles.statValue}>{formatCompact(marketData?.market_cap?.btc ?? 0)} BTC</Text>
+            <Text style={styles.label}>Market cap</Text>
+          </View>
+          <View style={styles.stat}>
+            <Text style={styles.statValue}>{formatCompact(marketData?.total_volume?.btc ?? 0)} BTC</Text>
+            <Text style={styles.label}>24h volume</Text>
+          </View>
         </View>
       </View>
-
-      {coinDetails.market_data?.price_change_percentage_24h !== undefined && (
-        <View style={styles.priceChangeContainer}>
-          <Icon name={priceChangeIcon} size={15} color={priceChangeColor} />
-          <Text style={[styles.priceChange, { color: priceChangeColor }]}>
-            24h Change: {coinDetails?.market_data?.price_change_percentage_24h?.toFixed(3)}%
-          </Text>
-        </View>
-      )}
 
       <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
         <TouchableOpacity
           onPress={toggleWatchlist}
-          style={[styles.watchlistButton, { backgroundColor: isInWatchlist ? "#ff4444" : "#007bff" }]}
+          style={[styles.watchButton, isInWatchlist ? styles.watchButtonRemove : styles.watchButtonAdd]}
+          accessibilityRole="button"
+          activeOpacity={0.85}
         >
-          <Icon name={isInWatchlist ? "star" : "star-o"} size={16} color="#fff" />
-          <Text style={styles.watchlistButtonText}>
-            {isInWatchlist ? "Remove From Watchlist" : "Add to Watchlist"}
+          <Ionicons
+            name={isInWatchlist ? "star" : "star-outline"}
+            size={18}
+            color={isInWatchlist ? COLORS.sell : COLORS.ink}
+          />
+          <Text style={[styles.watchText, isInWatchlist && { color: COLORS.sell }]}>
+            {isInWatchlist ? "Remove from Watchlist" : "Add to Watchlist"}
           </Text>
         </TouchableOpacity>
       </Animated.View>
 
-      {chartUrl && (
-  <View style={styles.chartContainer}>
-    <WebView
-      source={{ uri: chartUrl }}
-      style={styles.webView}
-      javaScriptEnabled={true}
-      domStorageEnabled={true}
-    />
-  </View>
-)}
+      <View style={[styles.card, styles.chartCard]}>
+        <Text style={styles.label}>{coinDetails.symbol.toUpperCase()} / USD</Text>
+        <View style={styles.chart}>
+          <WebView
+            source={{ uri: chartUrl }}
+            style={styles.webView}
+            javaScriptEnabled
+            domStorageEnabled
+            nestedScrollEnabled
+            startInLoadingState
+            renderLoading={() => <ActivityIndicator style={styles.chartLoader} color={COLORS.violet} />}
+          />
+        </View>
+      </View>
 
-      <Text style={styles.newsHeader}>Related News</Text>
+      <Text style={styles.sectionTitle}>Related News</Text>
       {newsLoading ? (
-        <ActivityIndicator size="small" color="#0000ff" />
+        <ActivityIndicator size="small" color={COLORS.violet} />
+      ) : news.length === 0 ? (
+        <View style={styles.emptyNews}>
+          <Text style={styles.emptyTitle}>No recent headlines</Text>
+          <Text style={styles.emptyHint}>Nothing in the latest news mentions this coin yet.</Text>
+        </View>
       ) : (
-        <FlatList
-          data={news}
-          renderItem={renderNewsItem}
-          keyExtractor={(item) => item.id}
-          scrollEnabled={false}
-        />
+        news.map(renderNewsItem)
       )}
     </ScrollView>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#f9f9f9",
-    padding: 15,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 20,
-  },
-  coinImage: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    marginRight: 15,
-  },
-  headerText: {
-    flex: 1,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: "bold",
-    color: "#333",
-  },
-  subtitle: {
-    fontSize: 16,
-    color: "#555",
-  },
-  statsContainer: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    backgroundColor: "#fff",
-    borderRadius: 12,
+  screen: { flex: 1, backgroundColor: COLORS.background },
+  content: { padding: PAGE_PADDING, paddingBottom: 40 },
+  header: { flexDirection: "row", alignItems: "center", marginBottom: 16 },
+  coinImage: { width: 56, height: 56, borderRadius: 28, marginRight: 14, backgroundColor: COLORS.surface },
+  headerText: { flex: 1 },
+  title: { fontSize: 24, fontWeight: "700", color: COLORS.text, letterSpacing: -0.2 },
+  subtitle: { fontSize: 14, color: COLORS.muted, marginTop: 2 },
+  card: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 16,
     marginBottom: 16,
-    elevation: 3,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
+    ...SHADOW,
   },
-  statItem: {
-    alignItems: "center",
-    flex: 1,
-  },
-  statValue: {
-    fontSize: 16,
-    fontWeight: "bold",
-    color: "#333",
-  },
-  statLabel: {
-    fontSize: 14,
-    color: "#666",
-    marginTop: 4,
-  },
-  priceChangeContainer: {
+  priceRow: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" },
+  label: { fontSize: 12, color: COLORS.muted },
+  price: { fontSize: 28, fontWeight: "700", color: COLORS.text, marginTop: 2 },
+  changePill: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    padding: 26,
-    marginBottom: 16,
-    elevation: 3,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
+    alignItems: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
   },
-  priceChange: {
-    fontSize: 16,
-    fontWeight: "bold",
-    marginRight: 109,
+  changeText: { fontSize: 13, fontWeight: "600", marginLeft: 4 },
+  statsRow: {
+    flexDirection: "row",
+    marginTop: 16,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
   },
-  watchlistButton: {
+  stat: { flex: 1 },
+  statValue: { fontSize: 15, fontWeight: "600", color: COLORS.text, marginBottom: 2 },
+  watchButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#007bff",
-    padding: 12,
-    marginBottom: 16,
-    borderRadius: 8,
-    gap: 8,
-  },
-  watchlistButtonText: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "bold",
-  },
-  chartContainer: {
-    height: 260,
+    height: 48,
+    borderRadius: 14,
     marginBottom: 16,
   },
-  webView: {
-    flex: 1,
-    borderRadius: 10,
-    overflow: "hidden",
-  },
-  newsHeader: {
-    fontSize: 20,
-    fontWeight: "bold",
-    marginBottom: 12,
-    color: "#333",
-  },
+  watchButtonAdd: { backgroundColor: COLORS.accent },
+  watchButtonRemove: { backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.sell },
+  watchText: { fontSize: 15, fontWeight: "600", color: COLORS.ink, marginLeft: 8 },
+  chartCard: { marginBottom: 24 },
+  chart: { height: 260, borderRadius: 14, overflow: "hidden", marginTop: 12 },
+  webView: { flex: 1, backgroundColor: "transparent" },
+  chartLoader: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0 },
+  sectionTitle: { fontSize: 18, fontWeight: "600", color: COLORS.text, marginBottom: 12 },
   newsCard: {
     flexDirection: "row",
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 16,
-    elevation: 3,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-    position: 'relative',
-  },
-  newsImage: {
-    width: 80,
-    height: 80,
-    borderRadius: 8,
-    marginRight: 12,
-  },
-  newsTextContainer: {
-    flex: 1,
-    justifyContent: "space-between",
-  },
-  newsTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#333",
-  },
-  newsSource: {
-    fontSize: 12,
-    color: "#666",
-  },
-  newsMetricsContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  voteButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  newsUpvotes: {
-    fontSize: 12,
-    fontWeight: "500",
-  },
-  newsDownvotes: {
-    fontSize: 12,
-    fontWeight: "500",
-  },
-  errorText: {
-    color: "red",
-    fontSize: 16,
-    textAlign: "center",
-    marginVertical: 20,
-  },
-  retryButton: {
-    backgroundColor: "#007bff",
+    backgroundColor: COLORS.surface,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 12,
-    borderRadius: 8,
+    marginBottom: 12,
+    ...SHADOW,
+  },
+  newsImage: { width: 84, height: 84, borderRadius: 14, marginRight: 12, backgroundColor: COLORS.input },
+  newsText: { flex: 1 },
+  sentimentPill: {
+    flexDirection: "row",
     alignItems: "center",
+    alignSelf: "flex-start",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    marginBottom: 6,
   },
-  retryButtonText: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "bold",
+  sentimentDot: { width: 6, height: 6, borderRadius: 3, marginRight: 5 },
+  sentimentText: { fontSize: 11, fontWeight: "600" },
+  newsTitle: { fontSize: 15, fontWeight: "600", color: COLORS.text },
+  newsSource: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
+  voteRow: { flexDirection: "row", alignItems: "center", marginTop: 8 },
+  voteButton: { flexDirection: "row", alignItems: "center", marginRight: 16 },
+  voteCount: { fontSize: 12, fontWeight: "500", color: COLORS.subtle, marginLeft: 5 },
+  emptyNews: {
+    alignItems: "center",
+    padding: 20,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    borderColor: "rgba(15, 23, 42, 0.2)",
   },
-  sentimentContainer: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    padding: 4,
-    borderRadius: 8,
-    gap: 4,
-    zIndex: 1,
-  },
-  sentimentDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  positiveDot: {
-    backgroundColor: '#4CAF50',
-  },
-  negativeDot: {
-    backgroundColor: '#F44336',
-  },
-  neutralDot: {
-    backgroundColor: '#FFC107',
-  },
-  sentimentText: {
-    fontSize: 10,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-  },
+  emptyTitle: { fontSize: 15, fontWeight: "600", color: COLORS.text },
+  emptyHint: { fontSize: 13, color: COLORS.muted, marginTop: 4, textAlign: "center" },
 });
 
 export default CoinDetailedScreen;

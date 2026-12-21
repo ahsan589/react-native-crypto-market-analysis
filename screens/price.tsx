@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 import axios from 'axios';
-import Icon from 'react-native-vector-icons/MaterialIcons';
+import { MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import LottieView from 'lottie-react-native';
 import PushNotification from 'react-native-push-notification';
@@ -248,7 +248,7 @@ const PriceAlertScreen = () => {
         onPress={() => removeAlert(item.id)}
         style={styles.deleteButton}
       >
-        <Icon name="delete" size={24} color="#ff4444" />
+        <MaterialIcons name="delete" size={24} color="#ff4444" />
       </TouchableOpacity>
     </View>
   );
@@ -281,7 +281,7 @@ const PriceAlertScreen = () => {
           
           {/* Search Bar */}
           <View style={styles.searchContainer}>
-            <Icon name="search" size={20} color="#888" style={styles.searchIcon} />
+            <MaterialIcons name="search" size={20} color="#888" style={styles.searchIcon} />
             <TextInput
               style={styles.searchBar}
               placeholder="Search cryptocurrency..."
@@ -291,7 +291,7 @@ const PriceAlertScreen = () => {
             />
             {searchQuery ? (
               <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearSearchButton}>
-                <Icon name="close" size={20} color="#888" />
+                <MaterialIcons name="close" size={20} color="#888" />
               </TouchableOpacity>
             ) : null}
           </View>
@@ -339,8 +339,8 @@ const PriceAlertScreen = () => {
                 ]}
                 onPress={() => setAlertType('Above')}
               >
-                <Icon 
-                  name="arrow-upward" 
+                <MaterialIcons
+                  name="arrow-upward"
                   size={16} 
                   color={alertType === 'Above' ? '#fff' : '#6200ee'} 
                   style={styles.alertTypeIcon} 
@@ -359,8 +359,8 @@ const PriceAlertScreen = () => {
                 ]}
                 onPress={() => setAlertType('Below')}
               >
-                <Icon 
-                  name="arrow-downward" 
+                <MaterialIcons
+                  name="arrow-downward"
                   size={16} 
                   color={alertType === 'Below' ? '#fff' : '#6200ee'} 
                   style={styles.alertTypeIcon} 
@@ -395,14 +395,14 @@ const PriceAlertScreen = () => {
             onPress={setPriceAlert}
             disabled={!selectedCoin || !targetPrice}
           >
-            <Icon name="add-alert" size={20} color="#fff" style={styles.buttonIcon} />
+            <MaterialIcons name="add-alert" size={20} color="#fff" style={styles.buttonIcon} />
             <Text style={styles.buttonText}>Set Price Alert</Text>
           </TouchableOpacity>
         </View>
 
         {error && (
           <View style={styles.errorCard}>
-            <Icon name="error-outline" size={24} color="#ff4444" />
+            <MaterialIcons name="error-outline" size={24} color="#ff4444" />
             <Text style={styles.errorText}>{error}</Text>
           </View>
         )}
@@ -415,7 +415,7 @@ const PriceAlertScreen = () => {
 
           {alerts.length === 0 ? (
             <View style={styles.emptyAlerts}>
-              <Icon name="notifications-off" size={40} color="#ccc" />
+              <MaterialIcons name="notifications-off" size={40} color="#ccc" />
               <Text style={styles.emptyText}>No active price alerts</Text>
               <Text style={styles.emptySubtext}>Set your first alert above</Text>
             </View>
